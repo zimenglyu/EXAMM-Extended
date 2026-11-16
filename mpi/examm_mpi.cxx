@@ -199,16 +199,7 @@ void master(int32_t max_rank) {
             RNN_Genome* genome = receive_genome_from(source);
 
             examm_mutex.lock();
-            bool inserted = examm->insert_genome(genome);
-            if (argument_exists(arguments, "--pi_train_host")) {
-                Log::info(
-                    "Pi training result received for genome %d validation MSE %.17g parameter fingerprint %llu; "
-                    "population %s\n",
-                    genome->get_generation_id(), genome->get_best_validation_mse(),
-                    static_cast<unsigned long long>(pi_training::fingerprint_parameters(genome->get_best_parameters())),
-                    inserted ? "accepted" : "rejected"
-                );
-            }
+            examm->insert_genome(genome);
             if (pi_sender != NULL) {
                 send_best_genome_to_pi();
             }
@@ -232,15 +223,12 @@ void worker(int32_t rank) {
         signal(SIGPIPE, SIG_IGN);
         string host;
         int32_t port = 0;
-        int32_t timeout_seconds = pi_training::kDefaultTrainingTimeoutSeconds;
         get_argument(arguments, "--pi_train_host", true, host);
         get_argument(arguments, "--pi_train_port", true, port);
-        get_argument(arguments, "--pi_train_timeout_seconds", false, timeout_seconds);
-        if (host.empty() || port < 1 || port > 65535 || timeout_seconds <= 0) {
-            throw std::runtime_error("invalid Pi training host, port, or timeout");
+        if (host.empty() || port < 1 || port > 65535) {
+            throw std::runtime_error("invalid Pi training host or port");
         }
-        bridge = std::make_unique<pi_training::Bridge>(host, port, arguments, timeout_seconds);
-        Log::info("connected to Pi training worker\n");
+        bridge = std::make_unique<pi_training::Bridge>(host, port, arguments);
     }
 
     while (true) {
@@ -307,11 +295,9 @@ int main(int argc, char** argv) {
     arguments = vector<string>(argv, argv + argc);
     std::cout << "got arguments!" << std::endl;
 
-    if (argument_exists(arguments, "--pi_train_host")
-        && (max_rank != 2 || argument_exists(arguments, "--send_to_pi"))) {
+    if (argument_exists(arguments, "--pi_train_host") && max_rank != 2) {
         if (rank == 0) {
-            std::cerr << "Pi training requires exactly two MPI ranks and cannot be combined with --send_to_pi"
-                      << std::endl;
+            std::cerr << "Pi training requires exactly two MPI ranks" << std::endl;
         }
         MPI_Abort(MPI_COMM_WORLD, 1);
     }
@@ -362,7 +348,7 @@ int main(int argc, char** argv) {
         try {
             worker(rank);
         } catch (const std::exception& error) {
-            Log::error("Pi training failed: %s\n", error.what());
+            Log::error("worker failed: %s\n", error.what());
             MPI_Abort(MPI_COMM_WORLD, 1);
         }
     }

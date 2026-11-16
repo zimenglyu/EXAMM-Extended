@@ -11,11 +11,10 @@
 
 int main() {
     const std::vector<std::string> arguments = {"examm", "--weight_update", "adagrad"};
-    const std::string config = pi_training::make_config(arguments, 123, 456);
+    const std::string config = pi_training::make_config(arguments, 123);
     const auto parsed = pi_training::parse_config(config);
     assert(parsed.arguments == arguments);
     assert(parsed.fingerprint == 123);
-    assert(parsed.session == 456);
     std::string wrong_format = config;
     wrong_format.at(4) ^= 1;
     bool rejected = false;
