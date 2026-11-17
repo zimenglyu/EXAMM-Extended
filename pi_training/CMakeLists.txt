@@ -1,2 +1,0 @@
-add_executable(pi_train_server pi_train_server.cxx)
-target_link_libraries(pi_train_server PRIVATE examm_strategy exact_time_series exact_common exact_weights examm_nn pthread)
