@@ -77,7 +77,8 @@ string parse_fitness(double fitness) {
 }
 
 void RNN_Genome::sort_nodes_by_depth() {
-    sort(nodes.begin(), nodes.end(), sort_RNN_Nodes_by_depth());
+    // Checkpoint weights are positional. Keep equal-depth nodes in their original order on copy and export.
+    std::stable_sort(nodes.begin(), nodes.end(), sort_RNN_Nodes_by_depth());
 }
 
 void RNN_Genome::sort_edges_by_depth() {

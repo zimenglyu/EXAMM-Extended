@@ -16,6 +16,7 @@ using std::endl;
 using std::make_shared;
 using std::shared_ptr;
 
+#include <sstream>
 #include <string>
 using std::string;
 
@@ -539,6 +540,42 @@ void verify_policy_attachment_and_mpi_wire_round_trip() {
     delete genome;
 }
 
+void verify_copy_preserves_checkpoint_order() {
+    // A wide layer exercises equal-depth ties that small networks can leave untouched.
+    WeightRules rules;
+    std::unique_ptr<RNN_Genome> genome(create_ff({"x"}, 1, 48, {"y"}, 1, &rules));
+    vector<double> weights(genome->get_number_weights());
+    for (size_t i = 0; i < weights.size(); ++i) {
+        weights[i] = 0.1 * std::sin(i + 1);
+    }
+    genome->set_weights(weights);
+    genome->set_initial_parameters(weights);
+    genome->set_best_parameters(weights);
+    const vector<vector<vector<double> > > inputs{{{0.25, -0.4, 0.8}}};
+    const vector<vector<vector<double> > > outputs{{{0.15, -0.2, 0.65}}};
+    genome->set_validation_metrics(
+        {genome->get_mse(weights, inputs, outputs), genome->get_mae(weights, inputs, outputs)}
+    );
+
+    std::unique_ptr<RNN_Genome> copy(genome->copy());
+    require(genome->equals(copy.get()), "copy must preserve the order of equal-depth nodes");
+    vector<double> copied_weights;
+    copy->get_weights(copied_weights);
+    require(copied_weights == weights && copy->get_initial_parameters() == weights, "copy changed weight order");
+
+    // EXAMM writes equations just before saving the best genome.
+    std::ostringstream equations;
+    copy->write_equations(equations);
+    std::stringstream checkpoint;
+    copy->write_to_stream(checkpoint);
+    RNN_Genome saved(checkpoint);
+    require(genome->equals(&saved), "saving a copy changed node or edge order");
+    const auto best = saved.get_best_parameters();
+    require(best == weights, "saving a copy changed the best parameters");
+    require(saved.get_mse(best, inputs, outputs) == genome->get_best_validation_mse(), "copy changed validation MSE");
+    require(saved.get_mae(best, inputs, outputs) == genome->get_best_validation_mae(), "copy changed validation MAE");
+}
+
 void verify_fitness_policy_survives_evolutionary_copy() {
     WeightRules weight_rules;
     vector<string> input_names{"x"};
@@ -802,6 +839,7 @@ int main(int argc, char** argv) {
     verify_checkpoint_and_fitness_policies();
     verify_evaluation_plan_argument_parsing();
     verify_policy_attachment_and_mpi_wire_round_trip();
+    verify_copy_preserves_checkpoint_order();
     verify_fitness_policy_survives_evolutionary_copy();
     verify_stochastic_custom_loss_and_checkpoint_routing();
     verify_default_stochastic_plan_parity();
