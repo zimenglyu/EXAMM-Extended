@@ -7,15 +7,16 @@ using std::string;
 #include <vector>
 using std::vector;
 
+#include "evaluation.hxx"
 #include "rnn_edge.hxx"
 #include "rnn_node_interface.hxx"
 #include "rnn_recurrent_edge.hxx"
 #include "time_series/time_series.hxx"
 
-class TrainingLoss;
-
 class RNN {
    private:
+    // Keep the selected loss alive even if the genome is destroyed or reconfigured.
+    shared_ptr<const TrainingLoss> training_loss;
     int32_t series_length;
 
     vector<RNN_Node_Interface*> input_nodes;
@@ -27,9 +28,10 @@ class RNN {
 
    public:
     RNN(vector<RNN_Node_Interface*>& _nodes, vector<RNN_Edge*>& _edges, const vector<string>& input_parameter_names,
-        const vector<string>& output_parameter_names);
+        const vector<string>& output_parameter_names, const EvaluationPlan& plan = default_evaluation_plan());
     RNN(vector<RNN_Node_Interface*>& _nodes, vector<RNN_Edge*>& _edges, vector<RNN_Recurrent_Edge*>& _recurrent_edges,
-        const vector<string>& input_parameter_names, const vector<string>& output_parameter_names);
+        const vector<string>& input_parameter_names, const vector<string>& output_parameter_names,
+        const EvaluationPlan& plan = default_evaluation_plan());
     ~RNN();
 
     void fix_parameter_orders(
@@ -91,23 +93,23 @@ class RNN {
 
     void get_analytic_gradient(
         const vector<double>& test_parameters, const vector<vector<double> >& inputs,
-        const vector<vector<double> >& outputs, double& mse, vector<double>& analytic_gradient, bool using_dropout,
-        bool training, double dropout_probability
+        const vector<vector<double> >& outputs, double& reported_loss, vector<double>& analytic_gradient,
+        bool using_dropout, bool training, double dropout_probability
     );
     void get_analytic_gradient(
         const vector<double>& test_parameters, const vector<vector<double> >& inputs,
-        const vector<vector<double> >& outputs, double& mse, vector<double>& analytic_gradient, bool using_dropout,
-        bool training, double dropout_probability, const TrainingLoss& loss
+        const vector<vector<double> >& outputs, double& reported_loss, vector<double>& analytic_gradient,
+        bool using_dropout, bool training, double dropout_probability, const TrainingLoss& loss
     );
     void get_empirical_gradient(
         const vector<double>& test_parameters, const vector<vector<double> >& inputs,
-        const vector<vector<double> >& outputs, double& mae, vector<double>& empirical_gradient, bool using_dropout,
-        bool training, double dropout_probability
+        const vector<vector<double> >& outputs, double& reported_loss, vector<double>& empirical_gradient,
+        bool using_dropout, bool training, double dropout_probability
     );
     void get_empirical_gradient(
         const vector<double>& test_parameters, const vector<vector<double> >& inputs,
-        const vector<vector<double> >& outputs, double& mae, vector<double>& empirical_gradient, bool using_dropout,
-        bool training, double dropout_probability, const TrainingLoss& loss
+        const vector<vector<double> >& outputs, double& reported_loss, vector<double>& empirical_gradient,
+        bool using_dropout, bool training, double dropout_probability, const TrainingLoss& loss
     );
 
     // RNN* copy();

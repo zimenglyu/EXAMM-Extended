@@ -17,6 +17,7 @@ using std::make_shared;
 using std::shared_ptr;
 
 #include <sstream>
+#include <stdexcept>
 #include <string>
 using std::string;
 
@@ -106,10 +107,6 @@ class WeightedSquaredErrorLoss final : public TrainingLoss {
             }
         }
         return {loss};
-    }
-
-    double optimization_objective(double reported_value) const override {
-        return reported_value;
     }
 
     void backward(
@@ -597,6 +594,67 @@ void verify_policy_attachment_and_mpi_wire_round_trip() {
     delete genome;
 }
 
+void verify_independent_plan_changes() {
+    const EvaluationPlan& defaults = default_evaluation_plan();
+    const auto loss = make_shared<WeightedSquaredErrorLoss>(vector<vector<double> >{
+        {0.4, 1.2}
+    });
+    const auto checkpoint = make_shared<MinimumValidationMAECheckpointPolicy>();
+    const auto fitness = make_shared<ValidationMAEFitnessPolicy>();
+    const auto custom =
+        defaults.with_training_loss(loss).with_checkpoint_policy(checkpoint).with_fitness_policy(fitness);
+    require(
+        &custom.training_loss() == loss.get() && &custom.checkpoint_policy() == checkpoint.get()
+            && &custom.fitness_policy() == fitness.get(),
+        "changing one objective must preserve the other two"
+    );
+    require(
+        defaults.training_loss().name() == "mse" && defaults.checkpoint_policy().name() == "minimum_validation_mse"
+            && defaults.fitness_policy().name() == "validation_mse",
+        "customizing a plan must leave the defaults unchanged"
+    );
+
+    WeightRules rules;
+    vector<string> inputs{"x"}, outputs{"y"};
+    std::unique_ptr<RNN_Genome> genome(create_ff(inputs, 0, 0, outputs, 0, &rules));
+    genome->set_evaluation_plan(custom);
+    genome->set_fitness_policy(make_shared<ValidationMSEFitnessPolicy>());
+    const auto& changed = genome->get_evaluation_plan();
+    require(
+        &changed.training_loss() == loss.get() && &changed.checkpoint_policy() == checkpoint.get()
+            && changed.fitness_policy().name() == "validation_mse",
+        "setting fitness on a genome must preserve its loss and checkpoint policy"
+    );
+    std::unique_ptr<RNN> rnn(genome->get_rnn());
+    const vector<double> parameters(genome->get_number_weights(), 0.1);
+    genome.reset();
+    const vector<vector<double> > x{
+        {0.1, 0.4}
+    },
+        y{{0.2, -0.3}};
+    vector<double> analytic, empirical;
+    double reported, numerical;
+    rnn->get_analytic_gradient(parameters, x, y, reported, analytic, false, true, 0.0);
+    rnn->get_empirical_gradient(parameters, x, y, numerical, empirical, false, true, 0.0);
+    const double expected = independently_calculated_weighted_squared_error(
+        *rnn, parameters, x, y,
+        {
+            {0.4, 1.2}
+    }
+    );
+    require(
+        nearly_equal(reported, expected) && nearly_equal(numerical, expected),
+        "both gradient paths must use the attached loss"
+    );
+    require(equal_vectors(analytic, empirical), "the inherited custom loss must match finite differences");
+
+    try {
+        (void) custom.with_training_loss(nullptr);
+        require(false, "missing objectives must be rejected when a plan is created");
+    } catch (const std::invalid_argument&) {
+    }
+}
+
 void verify_copy_preserves_checkpoint_order() {
     // A wide layer exercises equal-depth ties that small networks can leave untouched.
     WeightRules rules;
@@ -688,6 +746,38 @@ WeightUpdate make_vanilla_weight_update(double learning_rate) {
     return update;
 }
 
+void verify_checkpoint_and_fitness_can_disagree() {
+    // Moving a constant prediction from 0 to 0.2 improves MSE but worsens MAE on [0, 0, 1].
+    WeightRules rules;
+    vector<string> inputs{"x"}, outputs{"y"};
+    const vector<vector<vector<double> > > train_x{{{0.0}}}, train_y{{{1.0}}};
+    const vector<vector<vector<double> > > val_x{{{0.0, 0.0, 0.0}}}, val_y{{{0.0, 0.0, 1.0}}};
+    for (const string checkpoint : {"mse", "mae"}) {
+        for (const string fitness : {"mse", "mae"}) {
+            const auto plan = evaluation_plan_from_arguments(
+                {"test", "--checkpoint_metric", checkpoint, "--fitness_metric", fitness}
+            );
+            std::unique_ptr<RNN_Genome> genome(create_ff(inputs, 0, 0, outputs, 0, &rules));
+            configure_one_step_backprop(*genome, vector<double>(genome->get_number_weights(), 0.0));
+            genome->set_evaluation_plan(*plan);
+            WeightUpdate update = make_vanilla_weight_update(std::atanh(0.2) / 2.0);
+            genome->backpropagate_stochastic(train_x, train_y, val_x, val_y, &update);
+            const double mse = checkpoint == "mse" ? 0.24 : 1.0 / 3.0;
+            const double mae = checkpoint == "mse" ? 0.4 : 1.0 / 3.0;
+            const auto weights = genome->get_best_parameters();
+            require(
+                nearly_equal(genome->get_mse(weights, val_x, val_y), mse)
+                    && nearly_equal(genome->get_mae(weights, val_x, val_y), mae),
+                "only the checkpoint metric selects the saved weights"
+            );
+            require(
+                nearly_equal(genome->get_fitness(), fitness == "mse" ? mse : mae),
+                "fitness must score the selected weights using its own metric"
+            );
+        }
+    }
+}
+
 void verify_stochastic_custom_loss_and_checkpoint_routing() {
     WeightRules weight_rules;
     RNN_Genome* replacing_genome = make_recurrent_multi_output_genome(weight_rules);
@@ -761,6 +851,17 @@ void verify_stochastic_custom_loss_and_checkpoint_routing() {
         nearly_equal(replacing_genome->get_fitness(), updated_metrics.mae),
         "custom checkpoint selection must remain independent from MAE population fitness"
     );
+
+    // A copied genome must be trainable with just the plan attached to its parent.
+    std::unique_ptr<RNN_Genome> copied(replacing_genome->copy());
+    WeightUpdate copied_update = make_vanilla_weight_update(learning_rate);
+    copied->backpropagate_stochastic(inputs, outputs, inputs, outputs, &copied_update);
+    require(always_replace->calls == 2, "implicit training must use the copied checkpoint policy");
+    require(
+        equal_vectors(copied->get_best_parameters(), expected_updated_parameters, 1e-12),
+        "implicit training must use the copied loss"
+    );
+    require(nearly_equal(copied->get_fitness(), updated_metrics.mae), "implicit training must keep the copied fitness");
 
     const shared_ptr<RecordingCheckpointPolicy> always_keep = make_shared<RecordingCheckpointPolicy>(false);
     const EvaluationPlan keep_plan(loss, always_keep, make_shared<ValidationMAEFitnessPolicy>());
@@ -897,8 +998,10 @@ int main(int argc, char** argv) {
     verify_checkpoint_and_fitness_policies();
     verify_evaluation_plan_argument_parsing();
     verify_policy_attachment_and_mpi_wire_round_trip();
+    verify_independent_plan_changes();
     verify_copy_preserves_checkpoint_order();
     verify_fitness_policy_survives_evolutionary_copy();
+    verify_checkpoint_and_fitness_can_disagree();
     verify_stochastic_custom_loss_and_checkpoint_routing();
     verify_default_stochastic_plan_parity();
     verify_stochastic_checkpoint_integration();

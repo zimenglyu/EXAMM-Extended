@@ -17,6 +17,8 @@
     - [NEAT Speciation](#neat-speciation)
   - [Weight Initialization](#weight-initialization)
   - [Training Hyperparameters](#training-hyperparameters)
+    - [Choosing evaluation objectives](#choosing-evaluation-objectives)
+    - [Adding a training loss](docs/evaluation.md#adding-a-training-loss)
     - [Training Optimizers](#training-optimizers)
   - [Tracking and Managing Evolved Networks](#tracking-and-managing-evolved-networks)
   - [Using Evolved Neural Networks for Inference](#using-evolved-neural-networks-for-inference)
@@ -230,6 +232,22 @@ g_i = g_i * \frac{t}{L2(g)}\text{ if }L2(g) > t_{high}
 ```math
 g_i = g_i * \frac{t}{L2(g)}\text{ if }L2(g) < t_{low}
 ```
+
+### Choosing evaluation objectives
+
+`examm_mpi`, `train_rnn`, and `jordan_rnn` accept three independent options. Each defaults to `mse`.
+
+| Option | Choices | What it controls |
+| --- | --- | --- |
+| `--training_loss` | `mse` | The loss and gradients used to update weights |
+| `--checkpoint_metric` | `mse`, `mae` | Which set of weights to keep for a genome |
+| `--fitness_metric` | `mse`, `mae` | How evolution ranks the retained checkpoints |
+
+For example, `--checkpoint_metric mae --fitness_metric mse` keeps the weights with the lowest validation MAE for each genome. Evolution compares those weights by their validation MSE. The training loss keeps its historical scaling.
+
+Genome files store validation MSE and MAE. When loading a genome outside MPI, reattach the run's evaluation plan to restore custom scoring. MPI does this automatically on each rank.
+
+See the [evaluation guide](docs/evaluation.md) for a worked example, the training and MPI code paths, and [how to add a loss](docs/evaluation.md#adding-a-training-loss).
 
 ### Training Optimizers
 Using `--weight_update <str>` specifies the optimizer used for performing weight updates, with $\alpha$ as the learning rate, $w_i$ as a weight, and $g_i$ as the weight's gradient, options are:

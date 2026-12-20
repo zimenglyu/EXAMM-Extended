@@ -101,11 +101,8 @@ RNN_Genome* receive_genome_from(int32_t source) {
     Log::trace("genome_str:\n%s\n", genome_str);
 
     RNN_Genome* genome = new RNN_Genome(genome_str, length);
-    if (evaluation_plan != nullptr) {
-        // Policies are intentionally not serialized with genomes.  Every rank
-        // creates the same run-level plan from its command-line arguments.
-        genome->set_evaluation_plan(*evaluation_plan);
-    }
+    // Every rank reattaches its run-level plan after deserialization.
+    genome->set_evaluation_plan(*evaluation_plan);
     genome->set_weight_decay(weight_decay);
 
     delete[] genome_str;
@@ -219,8 +216,7 @@ void worker(int32_t rank) {
             }
 
             genome->backpropagate_stochastic(
-                training_inputs, training_outputs, validation_inputs, validation_outputs, weight_update_method,
-                *evaluation_plan
+                training_inputs, training_outputs, validation_inputs, validation_outputs, weight_update_method
             );
 
             if (per_genome_worker_logs) {
