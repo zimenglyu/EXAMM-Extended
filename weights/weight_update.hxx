@@ -50,9 +50,13 @@ class WeightUpdate {
     explicit WeightUpdate(const vector<string>& arguments);
     void generate_from_arguments(const vector<string>& arguments);
 
+    /**
+     * Applies one weight update. step is the number of updates so far in this training run, starting at 1.
+     * Only adam-bias uses it.
+     */
     void update_weights(
         vector<double>& parameters, vector<double>& velocity, vector<double>& prev_velocity, vector<double>& gradient,
-        int32_t epoch
+        int32_t step
     );
 
     void vanilla_weight_update(
@@ -81,7 +85,7 @@ class WeightUpdate {
     );
     void adam_bias_weight_update(
         vector<double>& parameters, vector<double>& velocity, vector<double>& prev_velocity, vector<double>& gradient,
-        int32_t epoch
+        int32_t step
     );
 
     void gradient_clip(double& parameter);

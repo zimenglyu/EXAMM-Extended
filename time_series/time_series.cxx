@@ -127,12 +127,18 @@ double TimeSeries::get_max_change() const {
     return max_change;
 }
 
+// Use the same nonzero scale for normalization and its inverse.
+static double min_max_range(double min, double max) {
+    return max == min ? 1.0 : max - min;
+}
+
 void TimeSeries::normalize_min_max(double min, double max) {
     Log::debug(
         "normalizing time series '%s' with min: %lf and max: %lf, series min: %lf, series max: %lf\n", name.c_str(),
         min, max, this->min, this->max
     );
 
+    const double range = min_max_range(min, max);
     for (int32_t i = 0; i < (int32_t) values.size(); i++) {
         if (values[i] < min) {
             Log::warning(
@@ -148,7 +154,7 @@ void TimeSeries::normalize_min_max(double min, double max) {
             );
         }
 
-        values[i] = (values[i] - min) / (max - min);
+        values[i] = (values[i] - min) / range;
     }
 }
 
@@ -615,8 +621,9 @@ void TimeSeriesSets::help_message() {
 
     Log::info("\tNormalization:\n");
     Log::info(
-        "\t\t--normalize <type>: 'none' (default), 'min_max', or 'standard'. 'standard' uses the training "
-        "mean and sample standard deviation for each column. Constant columns use a scale of 1.\n"
+        "\t\t--normalize <type>: 'none' (default), 'min_max', or 'standard'. 'min_max' uses the training minimum "
+        "and maximum of each column. 'standard' uses the training mean and sample standard deviation. Constant "
+        "columns use a scale of 1.\n"
     );
 }
 
@@ -894,7 +901,7 @@ double TimeSeriesSets::denormalize(string field_name, double value) {
         double min = normalize_mins[field_name];
         double max = normalize_maxs[field_name];
 
-        value = (value * (max - min)) + min;
+        value = (value * min_max_range(min, max)) + min;
 
         return value;
 
@@ -924,8 +931,32 @@ double TimeSeriesSets::denormalize(string field_name, double value) {
     }
 }
 
+vector<int> TimeSeriesSets::get_fit_indexes(const string& normalization) const {
+    vector<int> indexes = training_indexes;
+    // Standalone normalization with --filenames and no split uses every file.
+    if (indexes.empty() && test_indexes.empty()) {
+        for (int i = 0; i < get_number_series(); ++i) {
+            indexes.push_back(i);
+        }
+    }
+    if (indexes.empty()) {
+        Log::fatal("Normalization '%s' requires training data.\n", normalization.c_str());
+        exit(1);
+    }
+    for (int index : indexes) {
+        if (index < 0 || index >= get_number_series()) {
+            Log::fatal("Invalid training index %d for normalization '%s'.\n", index, normalization.c_str());
+            exit(1);
+        }
+    }
+    return indexes;
+}
+
 void TimeSeriesSets::normalize_min_max() {
     Log::info("doing min/max normalization:\n");
+
+    // The bounds are fitted on the training series only, and the same bounds are applied to every series.
+    const vector<int> indexes = get_fit_indexes("min_max");
 
     for (int32_t i = 0; i < (int32_t) all_parameter_names.size(); i++) {
         string parameter_name = all_parameter_names[i];
@@ -943,9 +974,9 @@ void TimeSeriesSets::normalize_min_max() {
             Log::info("user specified bounds for ");
 
         } else {
-            for (int32_t j = 0; j < (int32_t) time_series.size(); j++) {
-                double current_min = time_series[j]->get_min(parameter_name);
-                double current_max = time_series[j]->get_max(parameter_name);
+            for (int index : indexes) {
+                double current_min = time_series[index]->get_min(parameter_name);
+                double current_max = time_series[index]->get_max(parameter_name);
 
                 if (current_min < min) {
                     min = current_min;
@@ -1011,23 +1042,7 @@ void TimeSeriesSets::normalize_min_max(
 }
 
 void TimeSeriesSets::normalize_standard() {
-    vector<int> indexes = training_indexes;
-    // Standalone normalization with --filenames and no split uses every file.
-    if (indexes.empty() && test_indexes.empty()) {
-        for (int i = 0; i < get_number_series(); ++i) {
-            indexes.push_back(i);
-        }
-    }
-    if (indexes.empty()) {
-        Log::fatal("Standard normalization requires training data.\n");
-        exit(1);
-    }
-    for (int index : indexes) {
-        if (index < 0 || index >= get_number_series()) {
-            Log::fatal("Invalid training index %d for standard normalization.\n", index);
-            exit(1);
-        }
-    }
+    const vector<int> indexes = get_fit_indexes("standard");
 
     map<string, double> averages, scales;
     for (const string& field : all_parameter_names) {
