@@ -66,6 +66,12 @@ target_link_libraries(test_loss_checkpoint_fitness examm_strategy exact_common e
 add_test(NAME rnn.loss_checkpoint_fitness COMMAND test_loss_checkpoint_fitness)
 set_tests_properties(rnn.loss_checkpoint_fitness PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
+add_executable(test_standard_normalization test_standard_normalization.cxx)
+target_link_libraries(test_standard_normalization examm_strategy exact_common exact_time_series exact_weights examm_nn pthread)
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/standard_normalization)
+add_test(NAME rnn.standard_normalization COMMAND test_standard_normalization)
+set_tests_properties(rnn.standard_normalization PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/standard_normalization)
+
 add_executable(test_sin_gp_gradients test_sin_gp_gradients.cxx gradient_test.cxx)
 target_link_libraries(test_sin_gp_gradients examm_strategy exact_common exact_time_series exact_weights examm_nn pthread)
 

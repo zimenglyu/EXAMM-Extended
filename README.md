@@ -126,23 +126,19 @@ EXAAM and EXA-GP currently utilize unbatched stochastic gradient descent to trai
 
 [^examm_coal]: Zimeng Lyu, Shuchita Patwardhan, David Stadem, James Langfeld, Steve Benson, and Travis Desell. **[Neuroevolution of Recurrent Neural Networks for Time Series Forecasting of Coal-Fired Power Plant Data](https://www.se.rit.edu/~travis/papers/2021_Gecco_NEWK_Work_Workshop_Zimeng.pdf)**. <em>ACM Workshop on NeuroEvolution@Work (NEWK@Work}, held in conjunction with ACM Genetic and Evolutionary Computation Conference (GECCO).</em> pp. 1735-1743. Lille, France. July 10-14, 2021.
 
-If the training and validation CSVs are not already normalized, they can be normalized with the optional `--normalize <str>` argument which can either be `min_max` which will calculate the min and max value for each column in the training data, and use those values to normalize the data:
+Use `--normalize standard` for z-score normalization. EXAMM computes each column's mean and sample standard deviation across all training rows, weighting each row equally. Validation data uses the same statistics. The default is `--normalize none`. The existing `--normalize min_max` option is also available.
 
-$$x = \frac{x - training_{min}}{training_{max} - training_{min}}$$
+$$z = \frac{x - \mu_{train}}{s_{train}}, \qquad s_{train} = \sqrt{\frac{\sum_{i=1}^{n}(x_i - \mu_{train})^2}{n-1}}$$
 
-Or can be `avg_std_dev` which does computes average and standard deviation of the training data columns and normalizes the data (i.e., z-score normalization):
+Scores can fall outside `[-1, 1]`. For a constant training column or a single training row, EXAMM uses a scale of 1, so training values become zero. Saved genomes carry the training statistics for inference. The single-model evaluator `evaluate_rnn` writes predictions in the original units.
 
-$$x = \frac{x - training_{avg}}{training_{std}}$$
+The old CLI spelling `--normalize avg_std_dev` is a deprecated alias for `standard` when training new models. Previously saved `avg_std_dev` genomes retain their original scaling at inference.
 
-Putting this all together, given the following command line options and the above example files, we can run EXAMM with MPI (with `...` being other options described in the upcoming section):
+This example fits statistics on `file1.csv` and `file2.csv`, splits the training series into sequences of up to 50 rows and validates on `file3.csv`. Inputs `a`, `b` and `d` predict `c` and `d` one row ahead.
 
 ```
-mpirun -np <processes> ./mpi/examm_mpi --training_filenames file1.csv file2.csv --validation_filenames file3.csv --input_parameter_names a b d --output_parameter_names c d --time_offset 1 --train_sequence_length 50 --normalize avg_std_dev ...
+mpirun -np <processes> ./mpi/examm_mpi --training_filenames file1.csv file2.csv --validation_filenames file3.csv --input_parameter_names a b d --output_parameter_names c d --time_offset 1 --train_sequence_length 50 --normalize standard ...
 ```
-
-Note that the min/max or avg/std dev values from the training data are used to normalize the validation data.
-
-This will run EXAMM with `file1.csv` and `file2.csv`, each split up into segments of at most 50 rows, to train the evolved networks and calculate the fitness of those networks using `file3.csv`. Each file will be z-score normalized based on the training files. The values in columns `a`, `b` and `d` will be used to predict the values in columns `c` and `d` in the next row (a time offset of 1).
 
 # Running EXAMM and EXA-GP
 

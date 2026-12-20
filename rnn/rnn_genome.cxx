@@ -10,6 +10,7 @@ using std::ofstream;
 using std::ostream;
 
 #include <iomanip>
+#include <limits>
 using std::setfill;
 using std::setw;
 
@@ -393,6 +394,20 @@ void RNN_Genome::set_normalize_bounds(
     normalize_maxs = _normalize_maxs;
     normalize_avgs = _normalize_avgs;
     normalize_std_devs = _normalize_std_devs;
+}
+
+void RNN_Genome::normalize_data(TimeSeriesSets& data) const {
+    if (normalize_type == "standard") {
+        data.normalize_standard(normalize_avgs, normalize_std_devs);
+    } else if (normalize_type == "min_max") {
+        data.normalize_min_max(normalize_mins, normalize_maxs);
+    } else if (normalize_type == "avg_std_dev") {
+        // Preserve the scale of models trained before --normalize standard.
+        data.normalize_avg_std_dev(normalize_avgs, normalize_std_devs, normalize_mins, normalize_maxs);
+    } else if (!normalize_type.empty() && normalize_type != "none") {
+        Log::fatal("Unknown saved normalization type '%s'.\n", normalize_type.c_str());
+        exit(1);
+    }
 }
 
 string RNN_Genome::get_normalize_type() const {
@@ -3060,7 +3075,8 @@ void read_map(istream& in, map<string, double>& m) {
 }
 
 void write_map(ostream& out, map<string, double>& m) {
-    out << m.size();
+    // MPI transfers and checkpoints must round-trip each normalization statistic exactly.
+    out << std::setprecision(std::numeric_limits<double>::max_digits10) << m.size();
 
     for (auto iterator = m.begin(); iterator != m.end(); iterator++) {
         out << " " << iterator->first;

@@ -81,7 +81,9 @@ void TimeSeries::calculate_statistics() {
         double diff = values[i] - average;
         variance += diff * diff;
     }
-    variance /= values.size() - 1;
+    if (values.size() > 1) {
+        variance /= values.size() - 1;
+    }
 
     std_dev = sqrt(variance);
 }
@@ -150,7 +152,7 @@ void TimeSeries::normalize_min_max(double min, double max) {
     }
 }
 
-// divide by the normalized max to make things between -1 and 1
+// Standard scores use norm_max = 1. Older checkpoints also divided by a normalized maximum.
 void TimeSeries::normalize_avg_std_dev(double avg, double std_dev, double norm_max) {
     Log::debug(
         "normalizing time series '%s' with avg: %lf, std_dev: %lf and normalized max: %lf, series avg: %lf, series "
@@ -613,10 +615,8 @@ void TimeSeriesSets::help_message() {
 
     Log::info("\tNormalization:\n");
     Log::info(
-        "\t\t--normalize <type>: (optional) normalize the data. Types can be 'min_max' or 'avg_std_dev'. 'min_max' "
-        "will take each parameter and subtract the min, then divide by max-min. 'avg_std_dev' will subtract the "
-        "average, divide by the standard deviation and then divide by the normalized max to ensure values are between "
-        "-1 and 1.\n"
+        "\t\t--normalize <type>: 'none' (default), 'min_max', or 'standard'. 'standard' uses the training "
+        "mean and sample standard deviation for each column. Constant columns use a scale of 1.\n"
     );
 }
 
@@ -844,9 +844,11 @@ TimeSeriesSets* TimeSeriesSets::generate_from_arguments(const vector<string>& ar
     } else if (tss->normalize_type.compare("min_max") == 0) {
         Log::debug("doing min max normalization on the time series.\n");
         tss->normalize_min_max();
-    } else if (tss->normalize_type.compare("avg_std_dev") == 0) {
-        Log::debug("doing avg std dev normalization on the time series.\n");
-        tss->normalize_avg_std_dev();
+    } else if (tss->normalize_type == "standard" || tss->normalize_type == "avg_std_dev") {
+        if (tss->normalize_type == "avg_std_dev") {
+            Log::warning("--normalize avg_std_dev is deprecated. Using --normalize standard.\n");
+        }
+        tss->normalize_standard();
     } else {
         Log::fatal("Unknown normalize type: '%s'\n", tss->normalize_type.c_str());
         help_message();
@@ -896,6 +898,8 @@ double TimeSeriesSets::denormalize(string field_name, double value) {
 
         return value;
 
+    } else if (normalize_type == "standard") {
+        return value * normalize_std_devs.at(field_name) + normalize_avgs.at(field_name);
     } else if (normalize_type.compare("avg_std_dev") == 0) {
         double min = normalize_mins[field_name];
         double max = normalize_maxs[field_name];
@@ -1006,87 +1010,67 @@ void TimeSeriesSets::normalize_min_max(
     normalize_type = "min_max";
 }
 
-void TimeSeriesSets::normalize_avg_std_dev() {
-    Log::info("doing min/max normalization:\n");
-
-    for (int32_t i = 0; i < (int32_t) all_parameter_names.size(); i++) {
-        string parameter_name = all_parameter_names[i];
-
-        double min = numeric_limits<double>::max();
-        double max = -numeric_limits<double>::max();
-
-        double avg = 0.0;
-        double std_dev = 0.0;
-
-        if (normalize_avgs.count(parameter_name) > 0) {
-            min = normalize_mins[parameter_name];
-            max = normalize_maxs[parameter_name];
-            avg = normalize_avgs[parameter_name];
-            std_dev = normalize_std_devs[parameter_name];
-
-            Log::info("user specified avg/std dev for ");
-
-        } else {
-            double numerator_average = 0.0;
-            long total_values = 0;
-
-            for (int32_t j = 0; j < (int32_t) time_series.size(); j++) {
-                int32_t n_values = time_series[j]->get_number_rows();
-                numerator_average += time_series[j]->get_average(parameter_name) * n_values;
-                total_values += n_values;
-
-                double current_min = time_series[j]->get_min(parameter_name);
-                double current_max = time_series[j]->get_max(parameter_name);
-
-                if (current_min < min) {
-                    min = current_min;
-                }
-                if (current_max > max) {
-                    max = current_max;
-                }
-            }
-
-            normalize_mins[parameter_name] = min;
-            normalize_maxs[parameter_name] = max;
-
-            avg = numerator_average / total_values;
-
-            double numerator_std_dev = 0.0;
-            // get the Bessel-corrected (n-1 denominator) combined standard deviation
-            for (int32_t j = 0; j < (int32_t) time_series.size(); j++) {
-                int32_t n_values = time_series[j]->get_number_rows();
-
-                double avg_diff = time_series[j]->get_average(parameter_name) - avg;
-                numerator_std_dev +=
-                    ((n_values - 1) * time_series[j]->get_variance(parameter_name)) + (n_values * avg_diff * avg_diff);
-            }
-
-            std_dev = numerator_std_dev / (total_values - 1);
-
-            normalize_avgs[parameter_name] = avg;
-            normalize_std_devs[parameter_name] = std_dev;
-
-            Log::info("calculated bounds for     ");
+void TimeSeriesSets::normalize_standard() {
+    vector<int> indexes = training_indexes;
+    // Standalone normalization with --filenames and no split uses every file.
+    if (indexes.empty() && test_indexes.empty()) {
+        for (int i = 0; i < get_number_series(); ++i) {
+            indexes.push_back(i);
         }
-
-        double norm_min = (min - avg) / std_dev;
-        double norm_max = (max - avg) / std_dev;
-
-        norm_max = fmax(norm_min, norm_max);
-
-        Log::info_no_header(
-            "%30s, min: %22.10lf, max: %22.10lf, norm_max; %22.10lf, combined average: %22.10lf, combined std_dev: "
-            "%22.10lf\n",
-            parameter_name.c_str(), min, max, avg, norm_max, std_dev
-        );
-
-        // for each series, subtract min, divide by (max - min)
-        for (int32_t j = 0; j < (int32_t) time_series.size(); j++) {
-            time_series[j]->normalize_avg_std_dev(parameter_name, avg, std_dev, norm_max);
+    }
+    if (indexes.empty()) {
+        Log::fatal("Standard normalization requires training data.\n");
+        exit(1);
+    }
+    for (int index : indexes) {
+        if (index < 0 || index >= get_number_series()) {
+            Log::fatal("Invalid training index %d for standard normalization.\n", index);
+            exit(1);
         }
     }
 
-    normalize_type = "avg_std_dev";
+    map<string, double> averages, scales;
+    for (const string& field : all_parameter_names) {
+        // Combine each file's within-file and between-file sums of squares.
+        double count = 0.0;
+        double mean = 0.0;
+        double sum_squares = 0.0;
+        double minimum = numeric_limits<double>::max();
+        double maximum = numeric_limits<double>::lowest();
+        for (int index : indexes) {
+            TimeSeriesSet* series = time_series[index];
+            const double n = series->get_number_rows();
+            const double delta = series->get_average(field) - mean;
+            sum_squares += (n - 1) * series->get_variance(field) + delta * delta * count * n / (count + n);
+            mean += delta * (n / (count + n));
+            count += n;
+            minimum = std::min(minimum, series->get_min(field));
+            maximum = std::max(maximum, series->get_max(field));
+        }
+        // A single value or a constant column has no spread. Center it without dividing by zero.
+        averages[field] = minimum == maximum ? minimum : mean;
+        scales[field] = minimum == maximum ? 1.0 : std::sqrt(sum_squares / (count - 1));
+    }
+    normalize_standard(averages, scales);
+}
+
+void TimeSeriesSets::normalize_standard(const map<string, double>& averages, const map<string, double>& std_devs) {
+    normalize_avgs = averages;
+    normalize_std_devs = std_devs;
+    for (const string& field : all_parameter_names) {
+        if (!averages.count(field) || !std_devs.count(field) || !std::isfinite(averages.at(field))
+            || !std::isfinite(std_devs.at(field)) || std_devs.at(field) <= 0.0) {
+            Log::fatal("Missing or invalid standard normalization statistics for '%s'.\n", field.c_str());
+            exit(1);
+        }
+        const double mean = averages.at(field);
+        const double scale = std_devs.at(field);
+        Log::info("standard normalization for %s, mean: %.17g, scale: %.17g\n", field.c_str(), mean, scale);
+        for (TimeSeriesSet* series : time_series) {
+            series->normalize_avg_std_dev(field, mean, scale, 1.0);
+        }
+    }
+    normalize_type = "standard";
 }
 
 void TimeSeriesSets::normalize_avg_std_dev(
