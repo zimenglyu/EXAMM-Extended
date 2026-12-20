@@ -150,6 +150,14 @@ This example fits statistics on `file1.csv` and `file2.csv`, splits the training
 mpirun -np <processes> ./mpi/examm_mpi --training_filenames file1.csv file2.csv --validation_filenames file3.csv --input_parameter_names a b d --output_parameter_names c d --time_offset 1 --train_sequence_length 50 --normalize standard ...
 ```
 
+### Regression output activation
+
+For new models, `examm_mpi` and `train_rnn` use a **linear** output with `--normalize standard`. A linear output keeps its trainable bias and can predict values beyond one standard deviation from the mean. With `--normalize min_max` or `none`, the default remains `tanh`. Input and hidden activations are unchanged.
+
+Use `--output_activation tanh` to keep the earlier activation in standardized runs or `--output_activation linear` to select linear outputs explicitly. GP outputs keep their existing behavior. Omit this option with GP or `--genome_bin`, which retains the activation stored in the model.
+
+Older models still use their original activation when loaded. Before sharing new linear models, rebuild all readers, including any Pi inference server, with support for named sum outputs.
+
 # Running EXAMM and EXA-GP
 
 Given the above options for loading and using training and validation data, we can explore the various options for running EXAMM and EXA-GP. The library also contains an implementation which utilizes NEAT speciation, for comparison purposes, which also serves as a memetic (backprop enabled) version of NEAT[^neat] with the advanced node level mutation operations of EXAMM.

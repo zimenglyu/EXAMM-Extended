@@ -66,6 +66,35 @@ void check_forward_and_backward(RNN_Genome& genome, const Series& inputs, const 
         close_to(gradient[i], (upper * upper - lower * lower) / (4 * step), 2e-5);
     }
 }
+
+void check_output_activation(TimeSeriesSets* data, const vector<string>& options, bool linear) {
+    WeightRules rules;
+    unique_ptr<RNN_Genome> seed(get_seed_genome(options, data, &rules));
+    // Two input biases, one output bias and two input edges. Inputs still use tanh.
+    const vector<double> weights{0, 0, 0.25, 3, 0};
+    seed->set_initial_parameters(weights);
+    seed->set_best_parameters(weights);
+    seed->set_weights(weights);
+    const auto verify = [&](RNN_Genome& genome) {
+        unique_ptr<RNN> network(genome.get_rnn());
+        network->set_weights(genome.get_best_parameters());
+        network->forward_pass({{-2, 2}, {0, 0}}, false, false, 0);
+        const auto values = network->get_output_values();
+        for (int t = 0; t < 2; ++t) {
+            const double z = 0.25 + 3 * std::tanh(t == 0 ? -2.0 : 2.0);
+            close_to(values.at(0).at(t), linear ? z : std::tanh(z));
+        }
+    };
+    verify(*seed);
+    unique_ptr<RNN_Genome> copy(seed->copy());
+    verify(*copy);
+    char* bytes = nullptr;
+    int32_t length = 0;
+    copy->write_to_array(&bytes, length);
+    RNN_Genome restored(bytes, length);
+    std::free(bytes);
+    verify(restored);
+}
 }  // namespace
 
 int main() {
@@ -100,6 +129,16 @@ int main() {
     WeightRules rules;
     unique_ptr<RNN_Genome> genome(create_ff(in, 1, 1, out, 1, &rules));
     check_forward_and_backward(*genome, inputs[0], targets[0]);
+
+    unique_ptr<RNN_Genome> linear(create_ff(in, 1, 1, out, 1, &rules, OutputActivation::LINEAR));
+    check_forward_and_backward(*linear, inputs[0], targets[0]);
+    check_output_activation(data.get(), {}, true);
+    check_output_activation(data.get(), {"--output_activation", "tanh"}, false);
+    for (const string mode : {"min_max", "none"}) {
+        auto other = load({"test", "--filenames", "train1.csv"}, mode);
+        check_output_activation(other.get(), {}, false);
+        check_output_activation(other.get(), {"--output_activation", "linear"}, true);
+    }
 
     data->export_test_series(0, inputs, targets);
     close_to(inputs[0][0][0], 7);

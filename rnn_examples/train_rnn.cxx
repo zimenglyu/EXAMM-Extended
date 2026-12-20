@@ -102,6 +102,7 @@ int main(int argc, char** argv) {
     get_argument(arguments, "--max_recurrent_depth", true, max_recurrent_depth);
 
     WeightRules* weight_rules = new WeightRules(arguments);
+    const auto output_activation = get_output_activation(arguments, time_series_sets, weight_rules);
 
     weight_update_method = new WeightUpdate();
     weight_update_method->generate_from_arguments(arguments);
@@ -114,55 +115,55 @@ int main(int argc, char** argv) {
     if (rnn_type == "lstm") {
         genome = create_lstm(
             input_parameter_names, num_hidden_layers, number_inputs, output_parameter_names, max_recurrent_depth,
-            weight_rules
+            weight_rules, output_activation
         );
 
     } else if (rnn_type == "gru") {
         genome = create_gru(
             input_parameter_names, num_hidden_layers, number_inputs, output_parameter_names, max_recurrent_depth,
-            weight_rules
+            weight_rules, output_activation
         );
 
     } else if (rnn_type == "delta") {
         genome = create_delta(
             input_parameter_names, num_hidden_layers, number_inputs, output_parameter_names, max_recurrent_depth,
-            weight_rules
+            weight_rules, output_activation
         );
 
     } else if (rnn_type == "mgu") {
         genome = create_mgu(
             input_parameter_names, num_hidden_layers, number_inputs, output_parameter_names, max_recurrent_depth,
-            weight_rules
+            weight_rules, output_activation
         );
 
     } else if (rnn_type == "ugrnn") {
         genome = create_ugrnn(
             input_parameter_names, num_hidden_layers, number_inputs, output_parameter_names, max_recurrent_depth,
-            weight_rules
+            weight_rules, output_activation
         );
 
     } else if (rnn_type == "ff") {
         genome = create_ff(
             input_parameter_names, num_hidden_layers, number_inputs, output_parameter_names, max_recurrent_depth,
-            weight_rules
+            weight_rules, output_activation
         );
 
     } else if (rnn_type == "jordan") {
         genome = create_jordan(
             input_parameter_names, num_hidden_layers, number_inputs, output_parameter_names, max_recurrent_depth,
-            weight_rules
+            weight_rules, output_activation
         );
 
     } else if (rnn_type == "elman") {
         genome = create_elman(
             input_parameter_names, num_hidden_layers, number_inputs, output_parameter_names, max_recurrent_depth,
-            weight_rules
+            weight_rules, output_activation
         );
     } else if (rnn_type == "dnas") {
         vector<int> node_types = {SIMPLE_NODE, LSTM_NODE, GRU_NODE, MGU_NODE, DELTA_NODE};
         genome = create_dnas_nn(
             input_parameter_names, num_hidden_layers, 1, output_parameter_names, max_recurrent_depth, node_types,
-            weight_rules
+            weight_rules, output_activation
         );
     } else {
         Log::fatal("ERROR: incorrect rnn type\n");

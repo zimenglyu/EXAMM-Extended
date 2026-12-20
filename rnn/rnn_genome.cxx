@@ -3231,6 +3231,8 @@ RNN_Node_Interface* RNN_Genome::read_node_from_stream(istream& bin_istream) {
         node = (RNN_Node_Interface*) dnas_node;
     } else if (node_type == SIN_NODE) {
         node = new SIN_Node(innovation_number, layer_type, depth);
+    } else if (node_type == SUM_NODE && layer_type == OUTPUT_LAYER) {
+        node = new SUM_Node(innovation_number, depth, parameter_name);
     } else if (node_type == SUM_NODE) {
         node = new SUM_Node(innovation_number, layer_type, depth);
     } else if (node_type == COS_NODE) {
@@ -3831,6 +3833,8 @@ void RNN_Genome::transfer_to(
     vector<RNN_Node_Interface*> new_output_nodes;
     vector<bool> new_outputs;  // this will track if new output node was new (true) or added from the genome (false)
 
+    // Capture the original activation before matching and removing transferred outputs.
+    const bool linear_outputs = !output_nodes.empty() && output_nodes.front()->node_type == SUM_NODE;
     for (int32_t i = 0; i < (int32_t) new_output_parameter_names.size(); i++) {
         Log::info("finding output node with parameter name: '%s\n", new_output_parameter_names[i].c_str());
 
@@ -3862,11 +3866,13 @@ void RNN_Genome::transfer_to(
             Log::info("creating new output node for parameter '%s'\n", new_output_parameter_names[i].c_str());
             // create a new output node for this parameter
             new_outputs.push_back(true);
-            RNN_Node* node = new RNN_Node(
-                ++node_innovation_count, OUTPUT_LAYER, 1.0 /*output nodes should be depth 1*/, SIMPLE_NODE,
-                new_output_parameter_names[i]
-            );
-            new_output_nodes.push_back(node);
+            if (linear_outputs) {
+                new_output_nodes.push_back(new SUM_Node(++node_innovation_count, 1.0, new_output_parameter_names[i]));
+            } else {
+                new_output_nodes.push_back(
+                    new RNN_Node(++node_innovation_count, OUTPUT_LAYER, 1.0, SIMPLE_NODE, new_output_parameter_names[i])
+                );
+            }
         }
     }
 
