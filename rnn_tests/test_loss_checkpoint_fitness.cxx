@@ -340,6 +340,63 @@ void verify_mse_gradient_parity_and_numeric_gradient() {
     delete genome;
 }
 
+void verify_unreachable_gradient_slots() {
+    // The Delta node has several weights but no path to the output. Its incoming
+    // edges also precede reachable edges in both parts of the parameter vector.
+    WeightRules rules;
+    auto* input = new RNN_Node(1, INPUT_LAYER, 0.0, SIMPLE_NODE, "x");
+    auto* unused = new Delta_Node(2, HIDDEN_LAYER, 0.5);
+    auto* output = new RNN_Node(3, OUTPUT_LAYER, 1.0, SIMPLE_NODE, "y");
+    vector<RNN_Node_Interface*> nodes{input, unused, output};
+    vector<RNN_Edge*> edges{new RNN_Edge(1, input, unused), new RNN_Edge(2, input, output)};
+    vector<RNN_Recurrent_Edge*> recurrent{
+        new RNN_Recurrent_Edge(3, 1, input, unused), new RNN_Recurrent_Edge(4, 1, input, output)
+    };
+    RNN_Genome genome(nodes, edges, recurrent, &rules);
+    genome.set_parameter_names({"x"}, {"y"});
+    const vector<double> parameters(genome.get_number_weights(), 0.2);
+    genome.set_weights(parameters);
+    std::unique_ptr<RNN> rnn(genome.get_rnn());
+
+    const vector<vector<double> > inputs{
+        {0.3, -0.2, 0.5}
+    };
+    const vector<vector<double> > outputs{
+        {0.1, 0.2, -0.4}
+    };
+    double mse;
+    vector<double> gradient;
+    rnn->get_analytic_gradient(parameters, inputs, outputs, mse, gradient, false, true, 0.0);
+    require(gradient.size() == parameters.size(), "each weight must have a gradient slot");
+    const size_t output_bias = input->get_number_weights() + unused->get_number_weights();
+    const size_t edge_start = output_bias + output->get_number_weights();
+    const size_t recurrent_start = edge_start + edges.size();
+    for (size_t i = input->get_number_weights(); i < output_bias; ++i) {
+        require(gradient[i] == 0.0, "unreachable node gradients must stay zero");
+    }
+    for (size_t start : {edge_start, recurrent_start}) {
+        require(gradient[start] == 0.0, "unreachable edge gradient must stay zero");
+        require(fabs(gradient[start + 1]) > 1e-8, "reachable edge must receive its own gradient");
+    }
+    require(
+        equal_vectors(gradient, finite_difference_gradient(*rnn, parameters, inputs, outputs)),
+        "unreachable components must not shift subsequent gradients"
+    );
+
+    const vector<vector<double> > weights{
+        {0.25, 1.5, 0.7}
+    };
+    const WeightedSquaredErrorLoss loss(weights);
+    double weighted_error;
+    rnn->get_analytic_gradient(parameters, inputs, outputs, weighted_error, gradient, false, true, 0.0, loss);
+    require(
+        equal_vectors(
+            gradient, finite_difference_weighted_squared_error_gradient(*rnn, parameters, inputs, outputs, weights)
+        ),
+        "custom loss must preserve the same gradient slots"
+    );
+}
+
 void verify_custom_loss_gradient_and_recurrent_coverage() {
     WeightRules weight_rules;
     vector<string> input_names{"x0", "x1"};
@@ -835,6 +892,7 @@ int main(int argc, char** argv) {
     Log::set_id("test_loss_checkpoint_fitness");
 
     verify_mse_gradient_parity_and_numeric_gradient();
+    verify_unreachable_gradient_slots();
     verify_custom_loss_gradient_and_recurrent_coverage();
     verify_checkpoint_and_fitness_policies();
     verify_evaluation_plan_argument_parsing();
