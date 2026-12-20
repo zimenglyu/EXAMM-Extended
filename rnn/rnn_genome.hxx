@@ -148,6 +148,7 @@ class RNN_Genome {
         const map<string, double>& _normalize_avgs, const map<string, double>& _normalize_std_devs
     );
 
+    void normalize_data(TimeSeriesSets& data) const;
     string get_normalize_type() const;
     map<string, double> get_normalize_mins() const;
     map<string, double> get_normalize_maxs() const;

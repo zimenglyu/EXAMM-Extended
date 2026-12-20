@@ -152,7 +152,10 @@ class TimeSeriesSets {
     void normalize_min_max();
     void normalize_min_max(const map<string, double>& _normalize_mins, const map<string, double>& _normalize_maxs);
 
-    void normalize_avg_std_dev();
+    void normalize_standard();
+    void normalize_standard(const map<string, double>& averages, const map<string, double>& std_devs);
+
+    // Only for checkpoints trained with the historical, max-scaled transform.
     void normalize_avg_std_dev(
         const map<string, double>& _normalize_avgs, const map<string, double>& _normalize_std_devs,
         const map<string, double>& _normalize_mins, const map<string, double>& _normalize_maxs

@@ -102,10 +102,6 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // test data is loaded (and normalized) once, using the first genome received
-    TimeSeriesSets* time_series_sets = NULL;
-    int32_t total_rows = 0;
-
     while (true) {
         Log::info("waiting for a connection on port %d\n", port);
         int fd = accept(listen_fd, NULL, NULL);
@@ -114,6 +110,9 @@ int main(int argc, char** argv) {
         }
         Log::info("connected\n");
 
+        // A new training run may use different normalization statistics.
+        TimeSeriesSets* time_series_sets = NULL;
+        int32_t total_rows = 0;
         int32_t length;
         while (read_all(fd, (char*) &length, sizeof(int32_t))) {
             vector<char> bytes(length);
@@ -128,15 +127,8 @@ int main(int argc, char** argv) {
                 time_series_sets = TimeSeriesSets::generate_test(
                     testing_filenames, genome->get_input_parameter_names(), genome->get_output_parameter_names()
                 );
+                genome->normalize_data(*time_series_sets);
                 string normalize_type = genome->get_normalize_type();
-                if (normalize_type.compare("min_max") == 0) {
-                    time_series_sets->normalize_min_max(genome->get_normalize_mins(), genome->get_normalize_maxs());
-                } else if (normalize_type.compare("avg_std_dev") == 0) {
-                    time_series_sets->normalize_avg_std_dev(
-                        genome->get_normalize_avgs(), genome->get_normalize_std_devs(), genome->get_normalize_mins(),
-                        genome->get_normalize_maxs()
-                    );
-                }
                 time_series_sets->export_test_series(time_offset, testing_inputs, testing_outputs);
                 for (int32_t i = 0; i < (int32_t) testing_inputs.size(); i++) {
                     total_rows += testing_inputs[i][0].size();
@@ -197,6 +189,7 @@ int main(int argc, char** argv) {
         }
 
         Log::info("connection closed\n");
+        delete time_series_sets;
         close(fd);
     }
 

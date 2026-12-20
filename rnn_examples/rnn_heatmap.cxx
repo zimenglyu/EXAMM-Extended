@@ -4,6 +4,7 @@
 //   ~/Dropbox/microbeam_cbm/2019_08-09_data/ --time_offset 120
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
 using std::condition_variable;
 
 #include <iomanip>
@@ -68,7 +69,7 @@ int main(int argc, char** argv) {
                 Log::trace("\tgetting genome file from repeat directory: '%s'\n", repeat_directory.c_str());
 
                 string genome_filename = "";
-                for (const auto& entry : fs::directory_iterator(repeat_directory)) {
+                for (const auto& entry : std::filesystem::directory_iterator(repeat_directory)) {
                     Log::trace("\t\trepeat directory entry: '%s'\n", entry.path().c_str());
 
                     string path = entry.path();
@@ -92,15 +93,8 @@ int main(int argc, char** argv) {
                 );
                 Log::debug("got time series sets.\n");
 
+                genome->normalize_data(*time_series_sets);
                 string normalize_type = genome->get_normalize_type();
-                if (normalize_type.compare("min_max") == 0) {
-                    time_series_sets->normalize_min_max(genome->get_normalize_mins(), genome->get_normalize_maxs());
-                } else if (normalize_type.compare("avg_std_dev") == 0) {
-                    time_series_sets->normalize_avg_std_dev(
-                        genome->get_normalize_avgs(), genome->get_normalize_std_devs(), genome->get_normalize_mins(),
-                        genome->get_normalize_maxs()
-                    );
-                }
 
                 Log::info("normalized type: %s \n", normalize_type.c_str());
 
@@ -142,13 +136,8 @@ int main(int argc, char** argv) {
     TimeSeriesSets *time_series_sets = TimeSeriesSets::generate_test(testing_filenames,
     genome->get_input_parameter_names(), genome->get_output_parameter_names()); Log::debug("got time series sets.\n");
 
+    genome->normalize_data(*time_series_sets);
     string normalize_type = genome->get_normalize_type();
-    if (normalize_type.compare("min_max") == 0) {
-        time_series_sets->normalize_min_max(genome->get_normalize_mins(), genome->get_normalize_maxs());
-    } else if (normalize_type.compare("avg_std_dev") == 0) {
-        time_series_sets->normalize_avg_std_dev(genome->get_normalize_avgs(), genome->get_normalize_std_devs(),
-    genome->get_normalize_mins(), genome->get_normalize_maxs());
-    }
 
     Log::info("normalized type: %s \n", normalize_type.c_str());
 
