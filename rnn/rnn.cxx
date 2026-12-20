@@ -712,6 +712,7 @@ void RNN::get_analytic_gradient(
 
     vector<double> current_gradients;
 
+    // Match set_weights(): unreachable components keep their slots and zero gradients.
     int32_t current = 0;
     for (int32_t i = 0; i < (int32_t) nodes.size(); i++) {
         if (nodes[i]->is_reachable()) {
@@ -721,21 +722,23 @@ void RNN::get_analytic_gradient(
                 analytic_gradient[current] = current_gradients[j];
                 current++;
             }
+        } else {
+            current += nodes[i]->get_number_weights();
         }
     }
 
     for (int32_t i = 0; i < (int32_t) edges.size(); i++) {
         if (edges[i]->is_reachable()) {
             analytic_gradient[current] = edges[i]->get_gradient();
-            current++;
         }
+        current++;
     }
 
     for (int32_t i = 0; i < (int32_t) recurrent_edges.size(); i++) {
         if (recurrent_edges[i]->is_reachable()) {
             analytic_gradient[current] = recurrent_edges[i]->get_gradient();
-            current++;
         }
+        current++;
     }
 }
 
