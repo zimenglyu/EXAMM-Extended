@@ -178,8 +178,9 @@ void RNN::fix_parameter_orders(
 
 RNN::RNN(
     vector<RNN_Node_Interface*>& _nodes, vector<RNN_Edge*>& _edges, const vector<string>& input_parameter_names,
-    const vector<string>& output_parameter_names
-) {
+    const vector<string>& output_parameter_names, const EvaluationPlan& plan
+)
+    : training_loss(plan.training_loss_handle()) {
     nodes = _nodes;
     edges = _edges;
 
@@ -200,8 +201,10 @@ RNN::RNN(
 
 RNN::RNN(
     vector<RNN_Node_Interface*>& _nodes, vector<RNN_Edge*>& _edges, vector<RNN_Recurrent_Edge*>& _recurrent_edges,
-    const vector<string>& input_parameter_names, const vector<string>& output_parameter_names
-) {
+    const vector<string>& input_parameter_names, const vector<string>& output_parameter_names,
+    const EvaluationPlan& plan
+)
+    : training_loss(plan.training_loss_handle()) {
     nodes = _nodes;
     edges = _edges;
     recurrent_edges = _recurrent_edges;
@@ -687,19 +690,19 @@ void RNN::write_predictions(
 
 void RNN::get_analytic_gradient(
     const vector<double>& test_parameters, const vector<vector<double> >& inputs,
-    const vector<vector<double> >& outputs, double& mse, vector<double>& analytic_gradient, bool using_dropout,
-    bool training, double dropout_probability
+    const vector<vector<double> >& outputs, double& reported_loss, vector<double>& analytic_gradient,
+    bool using_dropout, bool training, double dropout_probability
 ) {
     get_analytic_gradient(
-        test_parameters, inputs, outputs, mse, analytic_gradient, using_dropout, training, dropout_probability,
-        default_evaluation_plan().training_loss()
+        test_parameters, inputs, outputs, reported_loss, analytic_gradient, using_dropout, training,
+        dropout_probability, *training_loss
     );
 }
 
 void RNN::get_analytic_gradient(
     const vector<double>& test_parameters, const vector<vector<double> >& inputs,
-    const vector<vector<double> >& outputs, double& mse, vector<double>& analytic_gradient, bool using_dropout,
-    bool training, double dropout_probability, const TrainingLoss& loss
+    const vector<vector<double> >& outputs, double& reported_loss, vector<double>& analytic_gradient,
+    bool using_dropout, bool training, double dropout_probability, const TrainingLoss& loss
 ) {
     analytic_gradient.assign(test_parameters.size(), 0.0);
 
@@ -707,7 +710,7 @@ void RNN::get_analytic_gradient(
     forward_pass(inputs, using_dropout, training, dropout_probability);
 
     LossEvaluation evaluation = loss.evaluate(*this, outputs);
-    mse = evaluation.reported_value;
+    reported_loss = evaluation.reported_value;
     loss.backward(*this, outputs, evaluation, using_dropout, training, dropout_probability);
 
     vector<double> current_gradients;
@@ -744,26 +747,26 @@ void RNN::get_analytic_gradient(
 
 void RNN::get_empirical_gradient(
     const vector<double>& test_parameters, const vector<vector<double> >& inputs,
-    const vector<vector<double> >& outputs, double& mse, vector<double>& empirical_gradient, bool using_dropout,
-    bool training, double dropout_probability
+    const vector<vector<double> >& outputs, double& reported_loss, vector<double>& empirical_gradient,
+    bool using_dropout, bool training, double dropout_probability
 ) {
     get_empirical_gradient(
-        test_parameters, inputs, outputs, mse, empirical_gradient, using_dropout, training, dropout_probability,
-        default_evaluation_plan().training_loss()
+        test_parameters, inputs, outputs, reported_loss, empirical_gradient, using_dropout, training,
+        dropout_probability, *training_loss
     );
 }
 
 void RNN::get_empirical_gradient(
     const vector<double>& test_parameters, const vector<vector<double> >& inputs,
-    const vector<vector<double> >& outputs, double& mse, vector<double>& empirical_gradient, bool using_dropout,
-    bool training, double dropout_probability, const TrainingLoss& loss
+    const vector<vector<double> >& outputs, double& reported_loss, vector<double>& empirical_gradient,
+    bool using_dropout, bool training, double dropout_probability, const TrainingLoss& loss
 ) {
     empirical_gradient.assign(test_parameters.size(), 0.0);
 
     set_weights(test_parameters);
     forward_pass(inputs, using_dropout, training, dropout_probability);
     LossEvaluation original_evaluation = loss.evaluate(*this, outputs);
-    double original_mse = original_evaluation.reported_value;
+    double original_loss = original_evaluation.reported_value;
 
     double save;
     double diff = 0.00001;
@@ -788,7 +791,7 @@ void RNN::get_empirical_gradient(
         parameters[i] = save;
     }
 
-    mse = original_mse;
+    reported_loss = original_loss;
 }
 
 void RNN::initialize_randomly() {

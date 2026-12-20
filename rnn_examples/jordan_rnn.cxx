@@ -15,6 +15,7 @@ using std::vector;
 
 #include "common/arguments.hxx"
 #include "common/log.hxx"
+#include "rnn/evaluation.hxx"
 #include "rnn/generate_nn.hxx"
 #include "rnn/gru_node.hxx"
 #include "rnn/lstm_node.hxx"
@@ -147,6 +148,7 @@ int main(int argc, char** argv) {
     }
 
     RNN_Genome* genome = new RNN_Genome(rnn_nodes, rnn_edges, recurrent_edges, weight_rules);
+    genome->set_evaluation_plan(*evaluation_plan_from_arguments(arguments));
 
     genome->set_parameter_names(
         time_series_sets->get_input_parameter_names(), time_series_sets->get_output_parameter_names()
@@ -195,7 +197,10 @@ int main(int argc, char** argv) {
     genome->write_to_file(output_filename);
 
     genome->get_weights(best_parameters);
-    Log::info("best test MSE: %lf\n", genome->get_fitness());
+    Log::info(
+        "checkpoint fitness (%s): %lf\n", genome->get_evaluation_plan().fitness_policy().name().c_str(),
+        genome->get_fitness()
+    );
     rnn->set_weights(best_parameters);
     Log::info("TRAINING ERRORS:\n");
     Log::info("MSE: %lf\n", genome->get_mse(best_parameters, training_inputs, training_outputs));

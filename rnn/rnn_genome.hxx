@@ -68,7 +68,7 @@ class RNN_Genome {
     // Policies are run-level configuration and deliberately do not participate
     // in genome serialization.  MPI ranks reconstruct and attach the same
     // immutable plan from their command-line arguments.
-    shared_ptr<const FitnessPolicy> fitness_policy;
+    EvaluationPlan evaluation_plan = default_evaluation_plan();
 
     minstd_rand0 generator;
 
@@ -142,6 +142,7 @@ class RNN_Genome {
     void set_validation_metrics(const ValidationMetrics& metrics);
     void set_fitness_policy(shared_ptr<const FitnessPolicy> policy);
     void set_evaluation_plan(const EvaluationPlan& plan);
+    const EvaluationPlan& get_evaluation_plan() const;
 
     void set_normalize_bounds(
         string _normalize_type, const map<string, double>& _normalize_mins, const map<string, double>& _normalize_maxs,
@@ -211,6 +212,7 @@ class RNN_Genome {
     void set_initial_parameters(vector<double> parameters);  // INFO: ADDED BY ABDELRAHMAN TO USE FOR TRANSFER LEARNING
     void apply_homeostasis(double downscale_factor);          // SHY: multiplicative weight downscaling
 
+    // Use the attached plan. The overload with an explicit plan first replaces it.
     void backpropagate_stochastic(
         const vector<vector<vector<double> > >& inputs, const vector<vector<vector<double> > >& outputs,
         const vector<vector<vector<double> > >& validation_inputs,

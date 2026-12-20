@@ -17,6 +17,7 @@ using std::vector;
 #include "common/arguments.hxx"
 #include "common/files.hxx"
 #include "common/log.hxx"
+#include "rnn/evaluation.hxx"
 #include "rnn/generate_nn.hxx"
 #include "rnn/gru_node.hxx"
 #include "rnn/lstm_node.hxx"
@@ -175,6 +176,7 @@ int main(int argc, char** argv) {
     }
 
     get_argument(arguments, "--bp_iterations", true, bp_iterations);
+    genome->set_evaluation_plan(*evaluation_plan_from_arguments(arguments));
     genome->set_bp_iterations(bp_iterations);
 
     get_argument(arguments, "--output_directory", true, output_directory);

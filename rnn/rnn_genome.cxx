@@ -196,7 +196,7 @@ RNN_Genome* RNN_Genome::copy() {
     other->best_validation_mse = best_validation_mse;
     other->best_validation_mae = best_validation_mae;
     other->best_parameters = best_parameters;
-    other->fitness_policy = fitness_policy;
+    other->evaluation_plan = evaluation_plan;
 
     other->input_parameter_names = input_parameter_names;
     other->output_parameter_names = output_parameter_names;
@@ -900,7 +900,9 @@ RNN* RNN_Genome::get_rnn() {
         // recurrent_edges[i]->copy(node_copies) );
     }
 
-    return new RNN(node_copies, edge_copies, recurrent_edge_copies, input_parameter_names, output_parameter_names);
+    return new RNN(
+        node_copies, edge_copies, recurrent_edge_copies, input_parameter_names, output_parameter_names, evaluation_plan
+    );
 }
 
 vector<double> RNN_Genome::get_best_parameters() const {
@@ -942,10 +944,7 @@ void RNN_Genome::set_generation_id(int32_t _generation_id) {
 }
 
 double RNN_Genome::get_fitness() const {
-    if (fitness_policy != nullptr) {
-        return fitness_policy->score(get_validation_metrics());
-    }
-    return best_validation_mse;
+    return evaluation_plan.fitness_policy().score(get_validation_metrics());
 }
 
 double RNN_Genome::get_best_validation_mse() const {
@@ -966,11 +965,18 @@ void RNN_Genome::set_validation_metrics(const ValidationMetrics& metrics) {
 }
 
 void RNN_Genome::set_fitness_policy(shared_ptr<const FitnessPolicy> policy) {
-    fitness_policy = policy;
+    if (!policy) {
+        policy = default_evaluation_plan().fitness_policy_handle();
+    }
+    evaluation_plan = evaluation_plan.with_fitness_policy(policy);
 }
 
 void RNN_Genome::set_evaluation_plan(const EvaluationPlan& plan) {
-    set_fitness_policy(plan.fitness_policy_handle());
+    evaluation_plan = plan;
+}
+
+const EvaluationPlan& RNN_Genome::get_evaluation_plan() const {
+    return evaluation_plan;
 }
 
 void RNN_Genome::set_generated_by(string type) {
@@ -988,20 +994,18 @@ bool RNN_Genome::sanity_check() {
 void RNN_Genome::backpropagate_stochastic(
     const vector<vector<vector<double> > >& inputs, const vector<vector<vector<double> > >& outputs,
     const vector<vector<vector<double> > >& validation_inputs,
-    const vector<vector<vector<double> > >& validation_outputs, WeightUpdate* weight_update_method
+    const vector<vector<vector<double> > >& validation_outputs, WeightUpdate* weight_update_method,
+    const EvaluationPlan& plan
 ) {
-    backpropagate_stochastic(
-        inputs, outputs, validation_inputs, validation_outputs, weight_update_method, default_evaluation_plan()
-    );
+    set_evaluation_plan(plan);
+    backpropagate_stochastic(inputs, outputs, validation_inputs, validation_outputs, weight_update_method);
 }
 
 void RNN_Genome::backpropagate_stochastic(
     const vector<vector<vector<double> > >& inputs, const vector<vector<vector<double> > >& outputs,
     const vector<vector<vector<double> > >& validation_inputs,
-    const vector<vector<vector<double> > >& validation_outputs, WeightUpdate* weight_update_method,
-    const EvaluationPlan& evaluation_plan
+    const vector<vector<vector<double> > >& validation_outputs, WeightUpdate* weight_update_method
 ) {
-    set_evaluation_plan(evaluation_plan);
     int32_t n_parameters = this->get_number_weights();
     int32_t n_series = (int32_t) inputs.size();
 
@@ -1015,7 +1019,7 @@ void RNN_Genome::backpropagate_stochastic(
     vector<double> analytic_gradient;
     vector<double> prev_gradient(n_parameters, 0.0);
 
-    double mse;
+    double reported_loss;
     double norm = 0.0;
     RNN* rnn = get_rnn();
     rnn->set_weights(parameters);
@@ -1030,18 +1034,21 @@ void RNN_Genome::backpropagate_stochastic(
             i, n_series, parameters.size(), inputs.size(), outputs.size(), log_filename.c_str()
         );
         rnn->get_analytic_gradient(
-            parameters, inputs[i], outputs[i], mse, analytic_gradient, use_dropout, true, dropout_probability,
-            evaluation_plan.training_loss()
+            parameters, inputs[i], outputs[i], reported_loss, analytic_gradient, use_dropout, true, dropout_probability
         );
         Log::trace("got analytic gradient.\n");
         norm = weight_update_method->get_norm(analytic_gradient);
     }
     Log::trace("initialized previous values.\n");
 
-    // TODO: need to get validation mse on the RNN not the genome
-    ValidationMetrics validation_metrics = {
-        get_mse(parameters, validation_inputs, validation_outputs), get_mae(parameters, validation_inputs, validation_outputs)
+    // The initial checkpoint and all subsequent candidates use the same measurements.
+    const auto measure_validation = [&]() -> ValidationMetrics {
+        return {
+            get_mse(parameters, validation_inputs, validation_outputs),
+            get_mae(parameters, validation_inputs, validation_outputs)
+        };
     };
+    ValidationMetrics validation_metrics = measure_validation();
     double validation_mse = validation_metrics.mse;
     set_validation_metrics(validation_metrics);
     best_parameters = parameters;
@@ -1066,8 +1073,8 @@ void RNN_Genome::backpropagate_stochastic(
             int32_t random_selection = shuffle_order[k];
             prev_gradient = analytic_gradient;
             rnn->get_analytic_gradient(
-                parameters, inputs[random_selection], outputs[random_selection], mse, analytic_gradient, use_dropout,
-                true, dropout_probability, evaluation_plan.training_loss()
+                parameters, inputs[random_selection], outputs[random_selection], reported_loss, analytic_gradient,
+                use_dropout, true, dropout_probability
             );
 
             norm = weight_update_method->get_norm(analytic_gradient);
@@ -1095,10 +1102,7 @@ void RNN_Genome::backpropagate_stochastic(
         }
         this->set_weights(parameters);
         double training_mse = get_mse(parameters, inputs, outputs);
-        validation_metrics = {
-            get_mse(parameters, validation_inputs, validation_outputs),
-            get_mae(parameters, validation_inputs, validation_outputs)
-        };
+        validation_metrics = measure_validation();
         validation_mse = validation_metrics.mse;
 
         if (evaluation_plan.checkpoint_policy().should_replace(validation_metrics, get_validation_metrics())) {
