@@ -37,6 +37,13 @@ Island::Island(int32_t _id, vector<RNN_Genome*> _genomes)
       erased(false) {
 }
 
+Island::~Island() {
+    // structure_map only indexes the owning population.
+    for (RNN_Genome* genome : genomes) {
+        delete genome;
+    }
+}
+
 RNN_Genome* Island::get_best_genome() {
     if (genomes.size() == 0) {
         return NULL;

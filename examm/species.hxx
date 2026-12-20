@@ -39,6 +39,7 @@ class Species {
      *  Initializes a species.
      */
     Species(int32_t id);
+    ~Species();
 
     /**
      * Returns the fitness of the best genome in the island

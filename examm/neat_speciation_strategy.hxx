@@ -50,6 +50,7 @@ class NeatSpeciationStrategy : public SpeciationStrategy {
         RNN_Genome* _seed_genome, double _species_threshold, double _fitness_threshold, double _neat_c1,
         double _neat_c2, double _neat_c3
     );
+    ~NeatSpeciationStrategy();
     /**
      * \return the number of generated genomes.
      */

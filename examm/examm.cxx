@@ -46,8 +46,11 @@ using std::to_string;
 #include "speciation_strategy.hxx"
 
 EXAMM::~EXAMM() {
+    delete speciation_strategy;
     delete weight_rules;
     delete genome_property;
+    delete log_file;
+    delete op_log_file;
     if (weight_stats_log_file != NULL) {
         weight_stats_log_file->close();
         delete weight_stats_log_file;

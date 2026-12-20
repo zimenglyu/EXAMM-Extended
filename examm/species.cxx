@@ -20,6 +20,10 @@ using std::to_string;
 Species::Species(int32_t _id) : id(_id), species_not_improving_count(0) {
 }
 
+Species::~Species() {
+    erase_species();
+}
+
 RNN_Genome* Species::get_best_genome() {
     if (genomes.size() == 0) {
         return NULL;
@@ -212,6 +216,8 @@ void Species::fitness_sharing_remove(
     auto it = genomes.begin();
     while (it != genomes.end()) {
         if (fitness_share[i] > upper_cut_off) {
+            std::erase(inserted_genome_id, (*it)->get_generation_id());
+            delete *it;
             it = genomes.erase(it);
         } else {
             ++it;
@@ -221,7 +227,11 @@ void Species::fitness_sharing_remove(
 }
 
 void Species::erase_species() {
+    for (RNN_Genome* genome : genomes) {
+        delete genome;
+    }
     genomes.clear();
+    inserted_genome_id.clear();
     if (genomes.size() != 0) {
         Log::error("The worst island is not fully erased!\n");
     }

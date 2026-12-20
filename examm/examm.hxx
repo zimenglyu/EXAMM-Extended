@@ -71,8 +71,8 @@ class EXAMM {
     map<string, int32_t> generated_counts;
 
     string output_directory;
-    ofstream* log_file;
-    ofstream* op_log_file;
+    ofstream* log_file = nullptr;
+    ofstream* op_log_file = nullptr;
 
     std::chrono::time_point<std::chrono::system_clock> startClock;
 

@@ -91,6 +91,7 @@ class IslandSpeciationStrategy : public SpeciationStrategy {
         bool _start_filled, bool _transfer_learning, string _transfer_learning_version, int32_t _seed_stirs,
         bool _tl_epigenetic_weights
     );
+    ~IslandSpeciationStrategy();
 
     // /**
     //  * Transfer learning constructor.

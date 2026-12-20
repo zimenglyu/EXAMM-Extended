@@ -94,6 +94,13 @@ void IslandSpeciationStrategy::initialize_population(function<void(int32_t, RNN_
     }
 }
 
+IslandSpeciationStrategy::~IslandSpeciationStrategy() {
+    delete global_best_genome;
+    for (Island* island : islands) {
+        delete island;
+    }
+}
+
 int32_t IslandSpeciationStrategy::get_generated_genomes() const {
     return generated_genomes;
 }
@@ -369,6 +376,7 @@ RNN_Genome* IslandSpeciationStrategy::generate_genome(
         RNN_Genome* genome_copy = new_genome->copy();
         Log::debug("inserting genome copy!\n");
         insert_genome(genome_copy);
+        delete genome_copy;  // The island keeps its own copy on acceptance.
     }
     generation_island++;
     if (generation_island >= (int32_t) islands.size()) {
@@ -524,6 +532,11 @@ RNN_Genome* IslandSpeciationStrategy::parents_repopulation(
         parent2 = tmp;
     }
     genome = crossover(parent1, parent2);
+    // bestParents borrows live island members. Only randomParents makes copies.
+    if (method == "randomParents") {
+        delete parent1;
+        delete parent2;
+    }
 
     mutate(num_mutations, genome);
 
@@ -549,6 +562,7 @@ void IslandSpeciationStrategy::repopulate_by_copy_island(
         islands[generation_island]->set_latest_generation_id(generated_genomes);
         copy->set_group_id(generation_island);
         insert_genome(copy);
+        delete copy;
     }
 }
 

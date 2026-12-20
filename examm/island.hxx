@@ -59,6 +59,7 @@ class Island {
      * of the supplied genome vector. The island status is set to filled.
      */
     Island(int32_t id, vector<RNN_Genome*> genomes);
+    ~Island();
 
     /**
      * Returns the fitness of the best genome in the island

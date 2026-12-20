@@ -213,6 +213,8 @@ RNN_Genome* RNN_Genome::copy() {
 }
 
 RNN_Genome::~RNN_Genome() {
+    // Construction and deserialization both allocate a private set of rules.
+    delete weight_rules;
     RNN_Node_Interface* node;
 
     while (nodes.size() > 0) {
@@ -1050,7 +1052,7 @@ void RNN_Genome::backpropagate_stochastic(
         Log::trace("parameters[%d]: %lf\n", i, parameters[i]);
     }
 
-    ofstream* output_log = create_log_file();
+    std::unique_ptr<ofstream> output_log(create_log_file());
 
     for (int32_t iteration = 0; iteration < bp_iterations; iteration++) {
         vector<int32_t> shuffle_order;
@@ -1106,7 +1108,7 @@ void RNN_Genome::backpropagate_stochastic(
             std::chrono::time_point<std::chrono::system_clock> currentClock = std::chrono::system_clock::now();
             long milliseconds =
                 std::chrono::duration_cast<std::chrono::milliseconds>(currentClock - startClock).count();
-            update_log_file(output_log, iteration, milliseconds, training_mse, validation_mse, avg_norm);
+            update_log_file(output_log.get(), iteration, milliseconds, training_mse, validation_mse, avg_norm);
         }
         Log::info(
             "iteration %4d, mse: %5.10lf, v_mse: %5.10lf, bv_mse: %5.10lf, avg_norm: %5.10lf\n", iteration,
@@ -1146,8 +1148,8 @@ void RNN_Genome::update_log_file(
     // make sure the output log is good
     if (!output_log->good()) {
         output_log->close();
-        delete output_log;
-        output_log = new ofstream(log_filename, std::ios_base::app);
+        output_log->clear();
+        output_log->open(log_filename, std::ios_base::app);
         Log::trace("testing to see if log file valid for '%s'\n", log_filename.c_str());
         if (!output_log->is_open()) {
             Log::fatal("ERROR, could not open output log: '%s'\n", log_filename.c_str());
