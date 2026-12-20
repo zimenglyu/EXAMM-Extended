@@ -4,14 +4,11 @@ using std::fixed;
 using std::setprecision;
 using std::setw;
 
-#include <mutex>
-using std::mutex;
+#include <memory>
+using std::shared_ptr;
 
 #include <string>
 using std::string;
-
-#include <thread>
-using std::thread;
 
 #include <vector>
 using std::vector;
@@ -21,6 +18,7 @@ using std::vector;
 #include "examm/examm.hxx"
 #include "mpi.h"
 #include "mpi/pi_sender.hxx"
+#include "rnn/evaluation.hxx"
 #include "rnn/generate_nn.hxx"
 #include "time_series/time_series.hxx"
 #include "weights/weight_rules.hxx"
@@ -31,12 +29,11 @@ using std::vector;
 #define GENOME_TAG        3
 #define TERMINATE_TAG     4
 
-mutex examm_mutex;
-
 vector<string> arguments;
 
 EXAMM* examm;
 WeightUpdate* weight_update_method;
+shared_ptr<const EvaluationPlan> evaluation_plan;
 // weight_decay is not serialized with genomes; every rank reads it from the
 // command line and re-applies it to each genome it receives.
 double weight_decay = 0.0;
@@ -63,8 +60,6 @@ void send_best_genome_to_pi() {
     free(byte_array);
     Log::info("queued global best genome %d for the pi\n", pi_last_sent_generation_id);
 }
-
-bool finished = false;
 
 vector<vector<vector<double> > > training_inputs;
 vector<vector<vector<double> > > training_outputs;
@@ -106,6 +101,11 @@ RNN_Genome* receive_genome_from(int32_t source) {
     Log::trace("genome_str:\n%s\n", genome_str);
 
     RNN_Genome* genome = new RNN_Genome(genome_str, length);
+    if (evaluation_plan != nullptr) {
+        // Policies are intentionally not serialized with genomes.  Every rank
+        // creates the same run-level plan from its command-line arguments.
+        genome->set_evaluation_plan(*evaluation_plan);
+    }
     genome->set_weight_decay(weight_decay);
 
     delete[] genome_str;
@@ -143,13 +143,9 @@ void receive_terminate_message(int32_t source) {
 }
 
 void master(int32_t max_rank) {
-    // the "main" id will have already been set by the main function so we do not need to re-set it here
-    Log::debug("MAX int32_t: %d\n", numeric_limits<int32_t>::max());
-
-    int32_t terminates_sent = 0;
-
-    while (true) {
-        // wait for a incoming message
+    // Only this thread accesses EXAMM. The Pi sender receives serialized copies.
+    int32_t remaining_workers = max_rank - 1;
+    while (remaining_workers > 0) {
         MPI_Status status;
         MPI_Probe(MPI_ANY_SOURCE, MPI_ANY_TAG, MPI_COMM_WORLD, &status);
 
@@ -157,54 +153,28 @@ void master(int32_t max_rank) {
         int32_t tag = status.MPI_TAG;
         Log::debug("probe returned message from: %d with tag: %d\n", source, tag);
 
-        // if the message is a work request, send a genome
-
         if (tag == WORK_REQUEST_TAG) {
             receive_work_request(source);
 
-            // if (transfer_learning_version.compare("v3") == 0 || transfer_learning_version.compare("v1+v3") == 0) {
-            //     seed_stirs = 3;
-            // }
-            examm_mutex.lock();
-            RNN_Genome* genome = examm->generate_genome();
-            examm_mutex.unlock();
-
-            if (genome == NULL) {  // search was completed if it returns NULL for an individual
-                // send terminate message
+            // Each worker returns its result before requesting more work.
+            if (examm->should_terminate()) {
                 Log::info("terminating worker: %d\n", source);
                 send_terminate_message(source);
-                terminates_sent++;
-
-                Log::debug("sent: %d terminates of %d\n", terminates_sent, (max_rank - 1));
-                if (terminates_sent >= max_rank - 1) {
-                    return;
-                }
-
-            } else {
-                // genome->write_to_file( examm->get_output_directory() + "/before_send_gen_" +
-                // to_string(genome->get_generation_id()) );
-
-                // send genome
-                Log::debug("sending genome to: %d\n", source);
-                send_genome_to(source, genome);
-
-                // delete this genome as it will not be used again
-                delete genome;
+                remaining_workers--;
+                continue;
             }
+
+            RNN_Genome* genome = examm->generate_genome();
+            send_genome_to(source, genome);
+            delete genome;
         } else if (tag == GENOME_LENGTH_TAG) {
             Log::debug("received genome from: %d\n", source);
             RNN_Genome* genome = receive_genome_from(source);
-
-            examm_mutex.lock();
-            examm->insert_genome(genome);
+            examm->process_evaluated_genome(genome);
             if (pi_sender != NULL) {
                 send_best_genome_to_pi();
             }
-            examm_mutex.unlock();
-
-            // delete the genome as it won't be used again, a copy was inserted
             delete genome;
-            // this genome will be deleted if/when removed from population
         } else {
             Log::fatal("ERROR: received message from %d with unknown tag: %d", source, tag);
             MPI_Abort(MPI_COMM_WORLD, 1);
@@ -213,7 +183,9 @@ void master(int32_t max_rank) {
 }
 
 void worker(int32_t rank) {
-    Log::set_id("worker_" + to_string(rank));
+    const string worker_log_id = "worker_" + to_string(rank);
+    const bool per_genome_worker_logs = argument_exists(arguments, "--per_genome_worker_logs");
+    Log::set_id(worker_log_id);
 
     while (true) {
         Log::debug("sending work request!\n");
@@ -234,17 +206,32 @@ void worker(int32_t rank) {
         } else if (tag == GENOME_LENGTH_TAG) {
             Log::debug("received genome!\n");
             RNN_Genome* genome = receive_genome_from(0);
+            const int32_t generation_id = genome->get_generation_id();
 
-            // have each worker write the backproagation to a separate log file
-            string log_id = "genome_" + to_string(genome->get_generation_id()) + "_worker_" + to_string(rank);
-            Log::set_id(log_id);
+            string genome_log_id = "genome_" + to_string(generation_id) + "_worker_" + to_string(rank);
+            if (per_genome_worker_logs) {
+                // Preserve the legacy per-genome diagnostic log layout when explicitly requested.
+                Log::set_id(genome_log_id);
+            } else {
+                // Keep a single worker log while marking every training message with its genome generation.
+                Log::set_message_context("generation=" + to_string(generation_id));
+                Log::info("beginning backpropagation\n");
+            }
+
             genome->backpropagate_stochastic(
-                training_inputs, training_outputs, validation_inputs, validation_outputs, weight_update_method
+                training_inputs, training_outputs, validation_inputs, validation_outputs, weight_update_method,
+                *evaluation_plan
             );
-            Log::release_id(log_id);
 
-            // go back to the worker's log for MPI communication
-            Log::set_id("worker_" + to_string(rank));
+            if (per_genome_worker_logs) {
+                Log::release_id(genome_log_id);
+
+                // Return to the worker's log for MPI communication.
+                Log::set_id(worker_log_id);
+            } else {
+                Log::info("finished backpropagation\n");
+                Log::clear_message_context();
+            }
 
             send_genome_to(0, genome);
 
@@ -256,7 +243,7 @@ void worker(int32_t rank) {
     }
 
     // release the log file for the worker communication
-    Log::release_id("worker_" + to_string(rank));
+    Log::release_id(worker_log_id);
 }
 
 int main(int argc, char** argv) {
@@ -266,6 +253,11 @@ int main(int argc, char** argv) {
     int32_t rank, max_rank;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &max_rank);
+    if (max_rank < 2) {
+        std::cerr << "EXAMM requires one coordinator and at least one worker." << std::endl;
+        MPI_Finalize();
+        return 1;
+    }
     std::cout << "got rank " << rank << " and max rank " << max_rank << std::endl;
     arguments = vector<string>(argv, argv + argc);
     std::cout << "got arguments!" << std::endl;
@@ -276,6 +268,7 @@ int main(int argc, char** argv) {
     Log::restrict_to_rank(0);
     std::cout << "initailized log!" << std::endl;
 
+    evaluation_plan = evaluation_plan_from_arguments(arguments);
     get_argument(arguments, "--weight_decay", false, weight_decay);
 
     TimeSeriesSets* time_series_sets = NULL;
@@ -291,6 +284,7 @@ int main(int argc, char** argv) {
     weight_rules->initialize_from_args(arguments);
 
     RNN_Genome* seed_genome = get_seed_genome(arguments, time_series_sets, weight_rules);
+    seed_genome->set_evaluation_plan(*evaluation_plan);
 
     Log::clear_rank_restriction();
 
@@ -307,6 +301,7 @@ int main(int argc, char** argv) {
         }
 
         master(max_rank);
+        examm->finalize_search();
 
         if (pi_sender != NULL) {
             send_best_genome_to_pi();  // make sure the final best is delivered
@@ -316,8 +311,7 @@ int main(int argc, char** argv) {
         worker(rank);
     }
     Log::set_id("main_" + to_string(rank));
-    finished = true;
-    Log::debug("rank %d completed!\n");
+    Log::debug("rank %d completed!\n", rank);
     Log::release_id("main_" + to_string(rank));
     MPI_Finalize();
 

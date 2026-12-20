@@ -156,49 +156,34 @@ bool IslandSpeciationStrategy::islands_full() const {
     return true;
 }
 
-// this will insert a COPY, original needs to be deleted
-// returns 0 if a new global best, < 0 if not inserted, > 0 otherwise
 int32_t IslandSpeciationStrategy::insert_genome(RNN_Genome* genome) {
-    Log::debug("inserting genome!\n");
-    repopulate();
+    // Check the previous count before every insertion, including initialization copies.
+    if (should_perform_extinction()) {
+        perform_extinction();
+    }
 
-    bool new_global_best = false;
-    if (global_best_genome == NULL) {
-        // this is the first insert of a genome so it's the global best by default
-        global_best_genome = genome->copy();
-        new_global_best = true;
-    } else if (global_best_genome->get_fitness() > genome->get_fitness()) {
-        // since we're re-setting this to a copy you need to delete it.
+    const bool new_global_best = update_global_best(genome);
+    evaluated_genomes++;
+
+    const int32_t island = genome->get_group_id();
+    Log::info("Island %d: inserting genome\n", island);
+    const int32_t insert_position = islands[island]->insert_genome(genome);
+    Log::info("Island %d: Insert position was: %d\n", island, insert_position);
+
+    // The strategy reserves zero for a new global best.
+    if (insert_position == 0 && !new_global_best) {
+        return 1;
+    }
+    return insert_position;
+}
+
+bool IslandSpeciationStrategy::update_global_best(RNN_Genome* genome) {
+    if (global_best_genome == nullptr || genome->get_fitness() < global_best_genome->get_fitness()) {
         delete global_best_genome;
         global_best_genome = genome->copy();
-        new_global_best = true;
+        return true;
     }
-    evaluated_genomes++;
-    int32_t island = genome->get_group_id();
-
-    Log::info("Island %d: inserting genome\n", island);
-    /*
-    Log::info("genome weight init type: %s\n", genome->weight_rules->get_weight_initialize_method_name().c_str());
-    Log::info("genome weight inherit type: %s\n", genome->weight_rules->get_weight_inheritance_method_name().c_str());
-    Log::info(
-        "genome mutated component type: %s\n", genome->weight_rules->get_mutated_components_weight_method_name().c_str()
-    );
-    */
-    if (islands[island] == NULL) {
-        Log::fatal("ERROR: island[%d] is null!\n", island);
-    }
-    int32_t insert_position = islands[island]->insert_genome(genome);
-    Log::info("Island %d: Insert position was: %d\n", insert_position);
-
-    if (insert_position == 0) {
-        if (new_global_best) {
-            return 0;
-        } else {
-            return 1;
-        }
-    } else {
-        return insert_position;  // will be -1 if not inserted, or > 0 if not the global best
-    }
+    return false;
 }
 
 int32_t IslandSpeciationStrategy::get_worst_island_by_best_genome() {
@@ -219,28 +204,25 @@ int32_t IslandSpeciationStrategy::get_worst_island_by_best_genome() {
     return worst_island;
 }
 
-void IslandSpeciationStrategy::repopulate() {
-    if (extinction_event_generation_number != 0) {
-        if (evaluated_genomes > 1 && evaluated_genomes % extinction_event_generation_number == 0
-            && max_genomes - evaluated_genomes >= extinction_event_generation_number) {
-            if (island_ranking_method.compare("EraseWorst") == 0 || island_ranking_method.compare("") == 0) {
-                global_best_genome = get_best_genome()->copy();
-                vector<int32_t> rank = rank_islands();
-                for (int32_t i = 0; i < islands_to_exterminate; i++) {
-                    if (rank[i] >= 0) {
-                        Log::info("found island: %d is the worst island \n", rank[0]);
-                        islands[rank[i]]->erase_island();
-                        islands[rank[i]]->erase_structure_map();
-                        islands[rank[i]]->set_status(Island::REPOPULATING);
-                    } else {
-                        Log::error("Didn't find the worst island!");
-                    }
-                    // set this so the island would not be re-killed in 5 rounds
-                    if (!repeat_extinction) {
-                        set_erased_islands_status();
-                    }
-                }
-            }
+bool IslandSpeciationStrategy::should_perform_extinction() const {
+    const int32_t interval = extinction_event_generation_number;
+    return interval != 0 && evaluated_genomes > 1 && evaluated_genomes % interval == 0
+           && max_genomes - evaluated_genomes >= interval
+           && (island_ranking_method.empty() || island_ranking_method == "EraseWorst");
+}
+
+void IslandSpeciationStrategy::perform_extinction() {
+    // The global best is already a separate copy. Only the selected islands are cleared.
+    const vector<int32_t> rank = rank_islands();
+    for (int32_t i = 0; i < islands_to_exterminate && i < (int32_t) rank.size(); i++) {
+        Island* island = islands[rank[i]];
+        Log::info("erasing island %d at evaluated_genomes=%d\n", rank[i], evaluated_genomes);
+        island->erase_island();
+        island->erase_structure_map();
+        island->set_status(Island::REPOPULATING);
+
+        if (!repeat_extinction) {
+            set_erased_islands_status();
         }
     }
 }

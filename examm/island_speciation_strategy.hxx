@@ -69,6 +69,10 @@ class IslandSpeciationStrategy : public SpeciationStrategy {
     int32_t seed_stirs;
     bool tl_epigenetic_weights;
 
+    bool should_perform_extinction() const;
+    void perform_extinction();
+    bool update_global_best(RNN_Genome* genome);
+
    public:
     // static void register_command_line_arguments();
     // static IslandSpeciationStrategy* generate_from_command_line();
@@ -230,7 +234,6 @@ class IslandSpeciationStrategy : public SpeciationStrategy {
 
     void set_erased_islands_status();
     void initialize_population(function<void(int32_t, RNN_Genome*)>& mutate);
-    void repopulate();
 
     void save_entire_population(string output_path);
     void apply_homeostasis(double downscale_factor);  // SHY: scale all genome best_parameters
