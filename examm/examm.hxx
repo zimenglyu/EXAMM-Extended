@@ -87,6 +87,10 @@ class EXAMM {
     ofstream* weight_stats_log_file;    // logs mean/max weight stats periodically
     int32_t next_weight_log_at;         // trigger weight logging at this count
 
+    bool should_apply_homeostasis() const;
+    void apply_homeostasis();
+    bool should_log_weight_stats() const;
+
    public:
     EXAMM(
         int32_t _island_size, int32_t _number_islands, int32_t _max_genomes, SpeciationStrategy* _speciation_strategy,
@@ -108,8 +112,11 @@ class EXAMM {
 
     int32_t get_random_node_type();
 
+    // Stop dispatching new candidates, but still process any outstanding evaluations.
+    bool should_terminate() const;
     RNN_Genome* generate_genome();
-    bool insert_genome(RNN_Genome* genome);
+    void process_evaluated_genome(RNN_Genome* genome);
+    void finalize_search();
 
     void mutate(int32_t max_mutations, RNN_Genome* p1);
 
