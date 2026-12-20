@@ -75,22 +75,22 @@ void WeightUpdate::generate_from_arguments(const vector<string>& arguments) {
 
 void WeightUpdate::update_weights(
     vector<double>& parameters, vector<double>& velocity, vector<double>& prev_velocity, vector<double>& gradient,
-    int32_t epoch
+    int32_t step
 ) {
     if (weight_update_method == VANILLA) {
-        vanilla_weight_update(parameters, velocity, prev_velocity, gradient, epoch);
+        vanilla_weight_update(parameters, velocity, prev_velocity, gradient, step);
     } else if (weight_update_method == MOMENTUM) {
-        momentum_weight_update(parameters, velocity, prev_velocity, gradient, epoch);
+        momentum_weight_update(parameters, velocity, prev_velocity, gradient, step);
     } else if (weight_update_method == NESTEROV) {
-        nesterov_weight_update(parameters, velocity, prev_velocity, gradient, epoch);
+        nesterov_weight_update(parameters, velocity, prev_velocity, gradient, step);
     } else if (weight_update_method == ADAGRAD) {
-        adagrad_weight_update(parameters, velocity, prev_velocity, gradient, epoch);
+        adagrad_weight_update(parameters, velocity, prev_velocity, gradient, step);
     } else if (weight_update_method == RMSPROP) {
-        rmsprop_weight_update(parameters, velocity, prev_velocity, gradient, epoch);
+        rmsprop_weight_update(parameters, velocity, prev_velocity, gradient, step);
     } else if (weight_update_method == ADAM) {
-        adam_weight_update(parameters, velocity, prev_velocity, gradient, epoch);
+        adam_weight_update(parameters, velocity, prev_velocity, gradient, step);
     } else if (weight_update_method == ADAM_BIAS) {
-        adam_bias_weight_update(parameters, velocity, prev_velocity, gradient, epoch);
+        adam_bias_weight_update(parameters, velocity, prev_velocity, gradient, step);
     } else {
         Log::fatal(
             "Unrecognized weight update method's enom number: %d, this should never happen!\n", weight_update_method
@@ -177,15 +177,17 @@ void WeightUpdate::adam_weight_update(
 
 void WeightUpdate::adam_bias_weight_update(
     vector<double>& parameters, vector<double>& velocity, vector<double>& prev_velocity, vector<double>& gradient,
-    int32_t epoch
+    int32_t step
 ) {
     Log::trace("Doing weight update with method: %s \n", WEIGHT_UPDATE_METHOD_STRING[weight_update_method].c_str());
+    // The bias correction divides by 1 - beta^t, which is zero at t = 0. Updates are counted from 1.
+    const int32_t t = step < 1 ? 1 : step;
     for (int32_t i = 0; i < (int32_t) parameters.size(); i++) {
         // here the velocity is the "v" in adam, the prev_velocity is "m" in adam
         prev_velocity[i] = beta1 * prev_velocity[i] + (1 - beta1) * gradient[i];
-        double mt = prev_velocity[i] / (1 - pow(beta1, epoch));
+        double mt = prev_velocity[i] / (1 - pow(beta1, t));
         velocity[i] = beta2 * velocity[i] + (1 - beta2) * (gradient[i] * gradient[i]);
-        double vt = velocity[i] / (1 - pow(beta2, epoch));
+        double vt = velocity[i] / (1 - pow(beta2, t));
         parameters[i] += -learning_rate * mt / (sqrt(vt) + epsilon);
         gradient_clip(parameters[i]);
     }

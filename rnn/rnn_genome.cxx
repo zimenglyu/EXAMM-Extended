@@ -1055,6 +1055,8 @@ void RNN_Genome::backpropagate_stochastic(
 
     std::unique_ptr<ofstream> output_log(create_log_file());
 
+    // Counts weight updates across epochs, starting at 1, for Adam's bias correction.
+    int32_t update_step = 0;
     for (int32_t iteration = 0; iteration < bp_iterations; iteration++) {
         vector<int32_t> shuffle_order;
         for (int32_t i = 0; i < n_series; i++) {
@@ -1085,7 +1087,8 @@ void RNN_Genome::backpropagate_stochastic(
 
             avg_norm += norm;
             weight_update_method->norm_gradients(analytic_gradient, norm);
-            weight_update_method->update_weights(parameters, velocity, prev_velocity, analytic_gradient, iteration);
+            update_step++;
+            weight_update_method->update_weights(parameters, velocity, prev_velocity, analytic_gradient, update_step);
             if (weight_decay > 0.0) {
                 double decay_factor = 1.0 - weight_decay;
                 for (int32_t i = 0; i < (int32_t) parameters.size(); i++) {

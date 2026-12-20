@@ -83,9 +83,11 @@ For a quick start with example datasets using basic settings, the following scri
 
 ## [MPI Version](./scripts/base_run/coal_mpi.sh)
 ```bash
-# In the root directory:
-sh scripts/base_run/coal_mpi.sh
+# From the repository root
+bash scripts/base_run/coal_mpi.sh
 ```
+
+Both the coal script and the optional [one-layer LSTM example](./scripts/rnn_examples/random_one_layer_lstm_1_0.sh) use Bash arrays. Run the LSTM example from the repository root with `bash scripts/rnn_examples/random_one_layer_lstm_1_0.sh`.
 
 # Managing Datasets
 
@@ -122,19 +124,25 @@ Given three example files which can be used for training and evolving the networ
 
 As the networks evolved are used for time series forecasting, the `--time_offset <int>` command line option specifies how far in the future (how many rows) the network is predicting. So if `--time_offset 5` is specified the values from row 1 would be used to predict the values in row 6, the values in row 2 would be used to predict the values in row 7, and so on.  `--time_offset` can also be set to `0` to predict the input data, which can be useful for evolving auto-encoder like networks.
 
-EXAAM and EXA-GP currently utilize unbatched stochastic gradient descent to train the evolved networks, so each training file specified is used as a sample which are randomly shuffled each epoch.  We have found however that while memory cell recurrent architectures are supposed to well handle long term time dependencies in practice this is not necessarily the case. It is possible to improve performance by dividing up input time series data into smaller sequences[^examm_coal]. The `--train_sequence_length <int>` command line option can be used to specify how many rows to slice each training file into (if they are not evenly divisible by this number the last slice will be the remaining rows of the file).
+EXAMM shuffles training sequences at the start of each epoch and updates the weights once per sequence. By default, each training file supplies one sequence. To train on shorter sequences[^examm_coal], use `--train_sequence_length <int>`. After applying the time offset, EXAMM keeps complete slices of that length and drops any shorter remainder.
 
 [^examm_coal]: Zimeng Lyu, Shuchita Patwardhan, David Stadem, James Langfeld, Steve Benson, and Travis Desell. **[Neuroevolution of Recurrent Neural Networks for Time Series Forecasting of Coal-Fired Power Plant Data](https://www.se.rit.edu/~travis/papers/2021_Gecco_NEWK_Work_Workshop_Zimeng.pdf)**. <em>ACM Workshop on NeuroEvolution@Work (NEWK@Work}, held in conjunction with ACM Genetic and Evolutionary Computation Conference (GECCO).</em> pp. 1735-1743. Lille, France. July 10-14, 2021.
 
-Use `--normalize standard` for z-score normalization. EXAMM computes each column's mean and sample standard deviation across all training rows, weighting each row equally. Validation data uses the same statistics. The default is `--normalize none`. The existing `--normalize min_max` option is also available.
+The default is `--normalize none`. With a training and validation split, EXAMM fits both normalization methods on the training rows only. Validation uses the same statistics. Saved genomes carry these statistics for inference, and `evaluate_rnn` writes predictions in the original units.
+
+* `--normalize standard` computes a z-score using the column mean and sample standard deviation. Each training row has equal weight. Scores can fall outside `[-1, 1]`.
 
 $$z = \frac{x - \mu_{train}}{s_{train}}, \qquad s_{train} = \sqrt{\frac{\sum_{i=1}^{n}(x_i - \mu_{train})^2}{n-1}}$$
 
-Scores can fall outside `[-1, 1]`. For a constant training column or a single training row, EXAMM uses a scale of 1, so training values become zero. Saved genomes carry the training statistics for inference. The single-model evaluator `evaluate_rnn` writes predictions in the original units.
+* `--normalize min_max` scales each column using its training minimum and maximum. Validation and test values can fall outside `[0, 1]`. EXAMM does not clip them.
+
+$$x' = \frac{x - \min_{train}}{\max_{train} - \min_{train}}$$
+
+For a constant training column, including a single training row, both methods use a divisor of 1. The training values become zero. For example, if the training value is always 7, a validation value of 9 becomes 2 and converts back to 9.
 
 The old CLI spelling `--normalize avg_std_dev` is a deprecated alias for `standard` when training new models. Previously saved `avg_std_dev` genomes retain their original scaling at inference.
 
-This example fits statistics on `file1.csv` and `file2.csv`, splits the training series into sequences of up to 50 rows and validates on `file3.csv`. Inputs `a`, `b` and `d` predict `c` and `d` one row ahead.
+This example fits statistics on `file1.csv` and `file2.csv`, splits the training series into complete sequences of 50 rows and validates on `file3.csv`. Inputs `a`, `b` and `d` predict `c` and `d` one row ahead.
 
 ```
 mpirun -np <processes> ./mpi/examm_mpi --training_filenames file1.csv file2.csv --validation_filenames file3.csv --input_parameter_names a b d --output_parameter_names c d --time_offset 1 --train_sequence_length 50 --normalize standard ...
@@ -264,27 +272,27 @@ w_i = w_i - \frac{\mu * g_i}{\sqrt{c_i} + \epsilon} \\
 \end{align}
 ```
 
-* `adam` performs Adam (without bias correction) given $\epsilon$ as `--eps <float>` (default 1e-8), $\beta_1$ as`--beta1 <float>` (default 0.9), and $\beta_2$ as `--beta2 <float>` (default 0.99):
+* `--weight_update adam` is the default. It uses the first and second moments directly.
+* `--weight_update adam-bias` applies bias correction to both moments. The step $t$ starts at 1 for the first weight update of each genome's training run and increases once per training sequence across epochs. For example, with eight sequences per epoch, the first update of the second epoch uses $t=9$.
+
+Both options start with $m_0 = v_0 = 0$ and use `--beta1` (default 0.9), `--beta2` (default 0.99), and `--eps` (default 1e-8). For a single weight with gradient $g_t$, the moments are
+
 ```math
-\begin{align}
-m_i = \beta_1*m_u + (1-\beta_1)*g_i \\
-v_i = \beta_1*v_u + (1-\beta_1)*g_i^2 \\
-w_i = w_i - \frac{\alpha*m_i}{\sqrt{v_i} + \epsilon}
-\end{align}
+\begin{aligned}
+m_t &= \beta_1 m_{t-1} + (1-\beta_1)g_t \\
+v_t &= \beta_2 v_{t-1} + (1-\beta_2)g_t^2
+\end{aligned}
 ```
 
+`adam` updates the weight using $w_t = w_{t-1} - \alpha m_t / (\sqrt{v_t} + \epsilon)$. For `adam-bias`, the update uses the corrected moments
 
-* `adam-bias` performs full Adam with bias correction given $\epsilon$ as `--eps <float>` (default 1e-8), $\beta_1$ as`--beta1 <float>` (default 0.9), and $\beta_2$ as `--beta2 <float>` (default 0.99):
 ```math
-\begin{align}
-m_i = \beta_1*m_u + (1-\beta_1)*g_i \\
-mt_i = \frac{m_i}{1 - \beta_1^t} \\
-v_i = \beta_1*v_u + (1-\beta_1)*g_i^2 \\
-vt_i = \frac{v_i}{1 - \beta_2^t} \\
-w_i = w_i - \frac{\alpha*mt_i}{\sqrt{vt_i} + \epsilon}
-\end{align}
+\begin{aligned}
+\hat m_t &= \frac{m_t}{1 - \beta_1^t} \\
+\hat v_t &= \frac{v_t}{1 - \beta_2^t} \\
+w_t &= w_{t-1} - \frac{\alpha \hat m_t}{\sqrt{\hat v_t} + \epsilon}
+\end{aligned}
 ```
-
 
 ## [Tracking and Managing Evolved Networks](#tracking-and-managing-evolved-networks)
 

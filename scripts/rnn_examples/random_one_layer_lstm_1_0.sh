@@ -1,11 +1,5 @@
-#!/bin/sh
-# This is an example of training fixed two-layer LSTM # This is an example of training fixed two-layer delta network on c172 dataset
-#
-# The coal dataset is normalized
-# To run datasets that's not normalized, make sure to add arguments:
-#    --normalize min_max for Min Max normalization, or
-#    --normalize avg_std_dev for Z-score normalization
-
+#!/usr/bin/env bash
+# Train a one-layer LSTM on C172 data with min-max normalization.
 
 cd build
 

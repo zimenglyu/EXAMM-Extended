@@ -138,6 +138,9 @@ class TimeSeriesSets {
     void parse_parameters_string(const vector<string>& p);
     void load_time_series();
 
+    // The series that normalization statistics are fitted on: the training series, or every series without a split.
+    vector<int> get_fit_indexes(const string& normalization) const;
+
    public:
     static void help_message();
 
