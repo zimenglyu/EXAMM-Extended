@@ -98,7 +98,8 @@ DNASNode* create_dnas_node(int32_t& innovation_counter, double depth, const vect
 RNN_Genome* create_nn(
     const vector<string>& input_parameter_names, int32_t number_hidden_layers, int32_t number_hidden_nodes,
     const vector<string>& output_parameter_names, int32_t max_recurrent_depth,
-    std::function<RNN_Node_Interface*(int32_t&, double)> make_node, WeightRules* weight_rules
+    std::function<RNN_Node_Interface*(int32_t&, double)> make_node, WeightRules* weight_rules,
+    OutputActivation output_activation
 ) {
     Log::debug(
         "creating feed forward network with inputs: %d, hidden: %dx%d, outputs: %d, max recurrent depth: %d\n",
@@ -155,6 +156,8 @@ RNN_Genome* create_nn(
             output_node = new RNN_Node(
                 ++node_innovation_count, OUTPUT_LAYER, current_layer, OUTPUT_NODE_GP, output_parameter_names[i]
             );
+        } else if (output_activation == OutputActivation::LINEAR) {
+            output_node = new SUM_Node(++node_innovation_count, current_layer, output_parameter_names[i]);
         } else {
             output_node = new RNN_Node(
                 ++node_innovation_count, OUTPUT_LAYER, current_layer, SIMPLE_NODE, output_parameter_names[i]
@@ -181,7 +184,7 @@ RNN_Genome* create_nn(
 RNN_Genome* create_dnas_nn(
     const vector<string>& input_parameter_names, int32_t number_hidden_layers, int32_t number_hidden_nodes,
     const vector<string>& output_parameter_names, int32_t max_recurrent_depth, vector<int32_t>& node_types,
-    WeightRules* weight_rules
+    WeightRules* weight_rules, OutputActivation output_activation
 ) {
     auto f = [&](int32_t& innovation_counter, double depth) -> RNN_Node_Interface* {
         return create_dnas_node(innovation_counter, depth, node_types);
@@ -189,8 +192,33 @@ RNN_Genome* create_dnas_nn(
 
     return create_nn(
         input_parameter_names, number_hidden_layers, number_hidden_nodes, output_parameter_names, max_recurrent_depth,
-        f, weight_rules
+        f, weight_rules, output_activation
     );
+}
+
+OutputActivation get_output_activation(
+    const vector<string>& arguments, const TimeSeriesSets* data, WeightRules* weight_rules
+) {
+    if (weight_rules->get_weight_initialize_method() == WeightType::GP) {
+        if (argument_exists(arguments, "--output_activation")) {
+            Log::fatal("--output_activation does not apply to GP outputs.\n");
+            exit(1);
+        }
+        return OutputActivation::LINEAR;
+    }
+
+    // Standardized targets may exceed the range of tanh in either direction.
+    string activation = data->get_normalize_type() == "standard" ? "linear" : "tanh";
+    vector<string> values;
+    if (get_argument_vector(arguments, "--output_activation", false, values)) {
+        if (values.size() != 1 || (values[0] != "linear" && values[0] != "tanh")) {
+            Log::fatal("--output_activation requires one value, linear or tanh.\n");
+            exit(1);
+        }
+        activation = values[0];
+    }
+    Log::info("Output activation: %s\n", activation.c_str());
+    return activation == "linear" ? OutputActivation::LINEAR : OutputActivation::TANH;
 }
 
 RNN_Genome* get_seed_genome(
@@ -201,7 +229,10 @@ RNN_Genome* get_seed_genome(
     string genome_file_name = "";
     string transfer_learning_version = "";
     if (get_argument(arguments, "--genome_bin", false, genome_file_name)) {
-        // TODO: update this part and hopefully related arguments could be processed more organized
+        if (argument_exists(arguments, "--output_activation")) {
+            Log::fatal("--genome_bin preserves the saved output activation. Omit --output_activation.\n");
+            exit(1);
+        }
         Log::info("Getting genome bin from arguments, and the seed genome is not minimal \n");
         int32_t min_recurrent_depth = 1;
         get_argument(arguments, "--min_recurrent_depth", false, min_recurrent_depth);
@@ -229,14 +260,12 @@ RNN_Genome* get_seed_genome(
         );
         Log::info("Finished transfering seed genome\n");
     } else {
-        if (seed_genome == NULL) {
-            seed_genome = create_ff(
-                time_series_sets->get_input_parameter_names(), 0, 0, time_series_sets->get_output_parameter_names(), 0,
-                weight_rules
-            );
-            seed_genome->initialize_randomly();
-            Log::info("Generated seed genome, seed genome is minimal\n");
-        }
+        seed_genome = create_ff(
+            time_series_sets->get_input_parameter_names(), 0, 0, time_series_sets->get_output_parameter_names(), 0,
+            weight_rules, get_output_activation(arguments, time_series_sets, weight_rules)
+        );
+        seed_genome->initialize_randomly();
+        Log::info("Generated seed genome, seed genome is minimal\n");
     }
 
     return seed_genome;

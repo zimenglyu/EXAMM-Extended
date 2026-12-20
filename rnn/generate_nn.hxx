@@ -45,23 +45,31 @@ NodeT* create_hidden_memory_cell(int32_t& innovation_counter, double depth) {
 }
 RNN_Node_Interface* create_hidden_node(int32_t node_kind, int32_t& innovation_counter, double depth);
 
+enum class OutputActivation { TANH, LINEAR };
+
+OutputActivation get_output_activation(
+    const vector<string>& arguments, const TimeSeriesSets* data, WeightRules* weight_rules
+);
+
 RNN_Genome* create_nn(
     const vector<string>& input_parameter_names, int32_t number_hidden_layers, int32_t number_hidden_nodes,
     const vector<string>& output_parameter_names, int32_t max_recurrent_depth,
-    std::function<RNN_Node_Interface*(int32_t&, double)> make_node, WeightRules* weight_rules
+    std::function<RNN_Node_Interface*(int32_t&, double)> make_node, WeightRules* weight_rules,
+    OutputActivation output_activation = OutputActivation::TANH
 );
 
 template <unsigned int Kind>
 RNN_Genome* create_simple_nn(
     const vector<string>& input_parameter_names, int32_t number_hidden_layers, int32_t number_hidden_nodes,
-    const vector<string>& output_parameter_names, int32_t max_recurrent_depth, WeightRules* weight_rules
+    const vector<string>& output_parameter_names, int32_t max_recurrent_depth, WeightRules* weight_rules,
+    OutputActivation output_activation = OutputActivation::TANH
 ) {
     auto f = [=](int32_t& innovation_counter, double depth) -> RNN_Node_Interface* {
         return new RNN_Node(++innovation_counter, HIDDEN_LAYER, depth, Kind);
     };
     return create_nn(
         input_parameter_names, number_hidden_layers, number_hidden_nodes, output_parameter_names, max_recurrent_depth,
-        f, weight_rules
+        f, weight_rules, output_activation
     );
 }
 
@@ -72,7 +80,8 @@ RNN_Genome* create_simple_nn(
 template <typename NodeT>
 RNN_Genome* create_memory_cell_nn(
     const vector<string>& input_parameter_names, int32_t number_hidden_layers, int32_t number_hidden_nodes,
-    const vector<string>& output_parameter_names, int32_t max_recurrent_depth, WeightRules* weight_rules
+    const vector<string>& output_parameter_names, int32_t max_recurrent_depth, WeightRules* weight_rules,
+    OutputActivation output_activation = OutputActivation::TANH
 ) {
     auto f = [=](int32_t& innovation_counter, double depth) -> RNN_Node_Interface* {
         return create_hidden_memory_cell<NodeT>(innovation_counter, depth);
@@ -80,7 +89,7 @@ RNN_Genome* create_memory_cell_nn(
 
     return create_nn(
         input_parameter_names, number_hidden_layers, number_hidden_nodes, output_parameter_names, max_recurrent_depth,
-        f, weight_rules
+        f, weight_rules, output_activation
     );
 }
 
@@ -118,7 +127,7 @@ DNASNode* create_dnas_node(int32_t& innovation_counter, double depth, const vect
 RNN_Genome* create_dnas_nn(
     const vector<string>& input_parameter_names, int32_t number_hidden_layers, int32_t number_hidden_nodes,
     const vector<string>& output_parameter_names, int32_t max_recurrent_depth, vector<int32_t>& node_types,
-    WeightRules* weight_rules
+    WeightRules* weight_rules, OutputActivation output_activation = OutputActivation::TANH
 );
 
 RNN_Genome* create_nn(

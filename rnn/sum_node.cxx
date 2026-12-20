@@ -10,6 +10,10 @@ SUM_Node::SUM_Node(int32_t _innovation_number, int32_t _layer_type, double _dept
     Log::debug("created node: %d, layer type: %d, node type: SUM_NODE\n", innovation_number, layer_type);
 }
 
+SUM_Node::SUM_Node(int32_t innovation_number, double depth, const string& parameter_name)
+    : RNN_Node(innovation_number, OUTPUT_LAYER, depth, SUM_NODE, parameter_name) {
+}
+
 SUM_Node::~SUM_Node() {
 }
 
@@ -22,7 +26,8 @@ double SUM_Node::derivative_function(double input) {
 }
 
 RNN_Node_Interface* SUM_Node::copy() const {
-    SUM_Node* n = new SUM_Node(innovation_number, layer_type, depth);
+    SUM_Node* n = layer_type == OUTPUT_LAYER ? new SUM_Node(innovation_number, depth, parameter_name)
+                                             : new SUM_Node(innovation_number, layer_type, depth);
     // copy RNN_Node values
     n->bias = bias;
     n->d_bias = d_bias;

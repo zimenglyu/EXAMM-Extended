@@ -11,6 +11,9 @@ class SUM_Node : public RNN_Node {
     // constructor for hidden nodes
     SUM_Node(int32_t _innovation_number, int32_t _layer_type, double _depth);
 
+    // Named outputs use the same linear activation and learnable bias as hidden sums.
+    SUM_Node(int32_t innovation_number, double depth, const string& parameter_name);
+
     ~SUM_Node();
 
     virtual double activation_function(double input) override;
