@@ -307,9 +307,13 @@ int main(int argc, char** argv) {
             send_best_genome_to_pi();  // make sure the final best is delivered
             delete pi_sender;          // waits for the queue to drain
         }
+        delete examm;  // Owns the strategy and rank 0's weight rules.
     } else {
         worker(rank);
+        delete weight_rules;
     }
+    delete seed_genome;  // Borrowed by the strategy for the duration of the search.
+    delete weight_update_method;
     Log::set_id("main_" + to_string(rank));
     Log::debug("rank %d completed!\n", rank);
     Log::release_id("main_" + to_string(rank));

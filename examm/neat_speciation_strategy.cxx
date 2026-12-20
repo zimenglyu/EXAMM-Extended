@@ -66,6 +66,12 @@ NeatSpeciationStrategy::NeatSpeciationStrategy(
     global_best_genome = NULL;
 }
 
+NeatSpeciationStrategy::~NeatSpeciationStrategy() {
+    for (Species* species : Neat_Species) {
+        delete species;
+    }
+}
+
 int32_t NeatSpeciationStrategy::get_generated_genomes() const {
     return generated_genomes;
 }
@@ -512,11 +518,15 @@ bool NeatSpeciationStrategy::check_population() {
     // check if the population fitness is not improving for 3000 genomes,
     // if so only save the top 2 species and erase the rest
 
-    if (population_not_improving_count >= 3000) {
+    if (population_not_improving_count >= 3000 && Neat_Species.size() >= 2) {
         Log::error("the population fitness has not been improved for 3000 genomes, start to erasing \n");
         rank_species();
 
-        Neat_Species.erase(Neat_Species.begin(), Neat_Species.end() - 2);
+        const auto keep = Neat_Species.end() - 2;
+        for (auto it = Neat_Species.begin(); it != keep; ++it) {
+            delete *it;
+        }
+        Neat_Species.erase(Neat_Species.begin(), keep);
         if (Neat_Species.size() != 2) {
             Log::error(
                 "It should never happen, the population has %d number of species instead of 2! \n", Neat_Species.size()
@@ -545,7 +555,7 @@ void NeatSpeciationStrategy::check_species() {
                 it - Neat_Species.begin()
             );
             Log::error("current number of species: %d \n", Neat_Species.size());
-            // Neat_Species[Neat_Species.begin() - it]->erase_species();
+            delete *it;
             it = Neat_Species.erase(it);
         } else {
             ++it;
